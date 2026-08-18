@@ -1,0 +1,21 @@
+import type { Metadata } from "next";
+import "./globals.css";
+import { SiteHeader } from "@/components/site-shell";
+
+export const metadata: Metadata = {
+  title: "English Practice App",
+  description: "A personal study app for Mandarin sentence translation and vocabulary review.",
+};
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="en">
+      <body className="min-h-screen bg-slate-950 text-slate-100 antialiased">
+        <div className="min-h-screen">
+          <SiteHeader />
+          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">{children}</div>
+        </div>
+      </body>
+    </html>
+  );
+}
