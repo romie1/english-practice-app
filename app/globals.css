@@ -12,7 +12,6 @@ html {
 body {
   background: radial-gradient(circle at top, #0f172a 0%, #020817 52%);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
 }
 
 * {

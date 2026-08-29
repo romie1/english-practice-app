@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Card, FeedbackBanner, PageHero } from "@/components/site-shell";
+import { Button, Card, FeedbackBanner, Input, PageHero } from "@/components/site-shell";
 import { sentenceDeck } from "@/lib/mock-data";
-import { isAcceptedTranslation } from "@/lib/review";
+import { getBoxDisplayLabel, isAcceptedTranslation, nextReviewState } from "@/lib/review";
 
 const ENCOURAGEMENTS = [
   "That's correct! Nice work.",
@@ -17,20 +17,32 @@ const MAX_ATTEMPTS = 3;
 type Result = "correct" | "retry" | "revealed" | null;
 
 export default function SentenceExercisesPage() {
+  const [deck, setDeck] = useState(() => sentenceDeck.map((item) => ({ ...item })));
   const [queue, setQueue] = useState(() => sentenceDeck.map((_, i) => i));
   const [answer, setAnswer] = useState("");
   const [attempts, setAttempts] = useState(0);
   const [result, setResult] = useState<Result>(null);
   const [encouragement, setEncouragement] = useState(ENCOURAGEMENTS[0]);
 
-  const current = queue.length > 0 ? sentenceDeck[queue[0]] : null;
+  const currentIndex = queue.length > 0 ? queue[0] : null;
+  const current = currentIndex !== null ? deck[currentIndex] : null;
   const attemptsLeft = MAX_ATTEMPTS - attempts;
 
+  function applyReviewResult(index: number, correct: boolean) {
+    setDeck((prev) => {
+      const next = [...prev];
+      const item = next[index];
+      next[index] = { ...item, ...nextReviewState(item, correct) };
+      return next;
+    });
+  }
+
   function handleSubmit() {
-    if (!current) return;
+    if (!current || currentIndex === null) return;
     const correct = isAcceptedTranslation(answer, current.acceptedTranslations);
 
     if (correct) {
+      applyReviewResult(currentIndex, true);
       setResult("correct");
       setEncouragement(ENCOURAGEMENTS[Math.floor(Math.random() * ENCOURAGEMENTS.length)]);
       return;
@@ -40,6 +52,7 @@ export default function SentenceExercisesPage() {
     setAttempts(nextAttempts);
 
     if (nextAttempts >= MAX_ATTEMPTS) {
+      applyReviewResult(currentIndex, false);
       setResult("revealed");
     } else {
       setResult("retry");
@@ -58,6 +71,7 @@ export default function SentenceExercisesPage() {
   }
 
   function handleRestart() {
+    setDeck(sentenceDeck.map((item) => ({ ...item })));
     setQueue(sentenceDeck.map((_, i) => i));
     setAnswer("");
     setAttempts(0);
@@ -74,17 +88,14 @@ export default function SentenceExercisesPage() {
 
       {!current ? (
         <Card title="All done" description="You've been through every sentence in this session.">
-          <button
-            onClick={handleRestart}
-            className="mt-4 inline-flex rounded-full bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-          >
+          <Button onClick={handleRestart} className="mt-4">
             Restart session
-          </button>
+          </Button>
         </Card>
       ) : (
         <Card
           title="Current card"
-          description={`${queue.length} sentence${queue.length === 1 ? "" : "s"} left in this session · attempt ${Math.min(attempts + 1, MAX_ATTEMPTS)} of ${MAX_ATTEMPTS}`}
+          description={`${queue.length} sentence${queue.length === 1 ? "" : "s"} left in this session · attempt ${Math.min(attempts + 1, MAX_ATTEMPTS)} of ${MAX_ATTEMPTS} · ${getBoxDisplayLabel(current.box)} box`}
         >
           <div className="mt-6 space-y-6">
             <div className="rounded-2xl border border-slate-700 bg-slate-950/60 p-5">
@@ -93,41 +104,39 @@ export default function SentenceExercisesPage() {
             </div>
 
             <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/60 p-5">
-              <label className="block text-xs uppercase tracking-[0.2em] text-slate-400">Your translation</label>
-              <textarea
+              <Input
+                label="Your translation"
+                multiline
                 value={answer}
                 onChange={(event) => setAnswer(event.target.value)}
                 disabled={result === "correct" || result === "revealed"}
-                className="mt-3 min-h-32 w-full rounded-xl border border-slate-700 bg-slate-950/80 p-3 text-base text-white outline-none ring-0 placeholder:text-slate-500 disabled:opacity-60"
+                className="min-h-32 text-base"
                 placeholder="Type your English translation..."
               />
               <div className="mt-4 flex flex-wrap gap-3">
                 {result === null || result === "retry" ? (
-                  <button
-                    onClick={handleSubmit}
-                    disabled={!answer.trim()}
-                    className="inline-flex rounded-full bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
+                  <Button onClick={handleSubmit} disabled={!answer.trim()}>
                     Check answer
-                  </button>
+                  </Button>
                 ) : (
-                  <button
-                    onClick={handleNextCard}
-                    className="inline-flex rounded-full bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-                  >
+                  <Button onClick={handleNextCard}>
                     {queue.length === 1 ? "Finish session" : "Next sentence"}
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
 
             {result === "correct" ? (
-              <FeedbackBanner tone="success" title="Correct!" message={encouragement} />
+              <FeedbackBanner
+                tone="success"
+                title="Correct!"
+                message={`${encouragement} Moved to the ${getBoxDisplayLabel(current.box)} box.`}
+              />
             ) : null}
 
             {result === "retry" ? (
               <FeedbackBanner
-                tone="warning"
+                tone="error"
                 title="Not quite"
                 message={`${attemptsLeft} ${attemptsLeft === 1 ? "try" : "tries"} left before the answer is revealed.`}
               />
@@ -135,9 +144,9 @@ export default function SentenceExercisesPage() {
 
             {result === "revealed" ? (
               <FeedbackBanner
-                tone="warning"
+                tone="error"
                 title={`Out of tries (${MAX_ATTEMPTS}/${MAX_ATTEMPTS})`}
-                message={`The accepted translation is: "${current.acceptedTranslations[0]}". This sentence will come back later in the session.`}
+                message={`The accepted translation is: "${current.acceptedTranslations[0]}". Back to the weekly box — this sentence will come back later in the session.`}
               />
             ) : null}
           </div>

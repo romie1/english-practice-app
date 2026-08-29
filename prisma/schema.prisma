@@ -35,7 +35,7 @@ model Sentence {
   notionPageId         String?   @unique
   mandarinText         String
   acceptedTranslations String[]
-  difficulty           Int?
+  difficulty           String?
   box                  Box       @default(WEEKLY)
   streak               Int       @default(0)
   lastReviewedAt       DateTime?

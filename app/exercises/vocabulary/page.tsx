@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Card, FeedbackBanner, PageHero } from "@/components/site-shell";
+import { Button, Card, FeedbackBanner, PageHero } from "@/components/site-shell";
 import { vocabDeck } from "@/lib/mock-data";
+import { getBoxDisplayLabel, nextReviewState } from "@/lib/review";
 
 const COMPLIMENTS = [
   "Nice recall!",
@@ -14,17 +15,32 @@ const COMPLIMENTS = [
 type Result = "remember" | "dont-remember" | null;
 
 export default function VocabularyExercisesPage() {
+  const [deck, setDeck] = useState(() => vocabDeck.map((item) => ({ ...item })));
   const [queue, setQueue] = useState(() => vocabDeck.map((_, i) => i));
   const [result, setResult] = useState<Result>(null);
   const [compliment, setCompliment] = useState(COMPLIMENTS[0]);
 
-  const current = queue.length > 0 ? vocabDeck[queue[0]] : null;
+  const currentIndex = queue.length > 0 ? queue[0] : null;
+  const current = currentIndex !== null ? deck[currentIndex] : null;
+
+  function applyReviewResult(index: number, correct: boolean) {
+    setDeck((prev) => {
+      const next = [...prev];
+      const item = next[index];
+      next[index] = { ...item, ...nextReviewState(item, correct) };
+      return next;
+    });
+  }
 
   function handleDontRemember() {
+    if (currentIndex === null) return;
+    applyReviewResult(currentIndex, false);
     setResult("dont-remember");
   }
 
   function handleRemember() {
+    if (currentIndex === null) return;
+    applyReviewResult(currentIndex, true);
     setCompliment(COMPLIMENTS[Math.floor(Math.random() * COMPLIMENTS.length)]);
     setResult("remember");
   }
@@ -38,6 +54,7 @@ export default function VocabularyExercisesPage() {
   }
 
   function handleRestart() {
+    setDeck(vocabDeck.map((item) => ({ ...item })));
     setQueue(vocabDeck.map((_, i) => i));
     setResult(null);
   }
@@ -52,17 +69,14 @@ export default function VocabularyExercisesPage() {
 
       {!current ? (
         <Card title="All done" description="You've marked every word in this session as remembered.">
-          <button
-            onClick={handleRestart}
-            className="mt-4 inline-flex rounded-full bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-          >
+          <Button onClick={handleRestart} className="mt-4">
             Restart session
-          </button>
+          </Button>
         </Card>
       ) : (
         <Card
           title="Current card"
-          description={`${queue.length} word${queue.length === 1 ? "" : "s"} left in this session`}
+          description={`${queue.length} word${queue.length === 1 ? "" : "s"} left in this session · ${getBoxDisplayLabel(current.box)} box`}
         >
           <div className="mt-6 space-y-6">
             <div className="rounded-2xl border border-slate-700 bg-slate-950/60 p-5">
@@ -72,24 +86,20 @@ export default function VocabularyExercisesPage() {
 
             {result === null ? (
               <div className="flex flex-wrap gap-3">
-                <button
-                  onClick={handleRemember}
-                  className="inline-flex rounded-full bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-                >
-                  I remember
-                </button>
-                <button
-                  onClick={handleDontRemember}
-                  className="inline-flex rounded-full border border-slate-700 px-4 py-2 text-sm font-semibold text-white transition hover:border-slate-500 hover:bg-slate-800"
-                >
+                <Button onClick={handleRemember}>I remember</Button>
+                <Button variant="outline" onClick={handleDontRemember}>
                   I don&apos;t remember
-                </button>
+                </Button>
               </div>
             ) : (
               <>
                 {result === "remember" ? (
                   <>
-                    <FeedbackBanner tone="success" title="Correct!" message={compliment} />
+                    <FeedbackBanner
+                      tone="success"
+                      title="Correct!"
+                      message={`${compliment} Moved to the ${getBoxDisplayLabel(current.box)} box.`}
+                    />
                     <div className="rounded-2xl border border-slate-700 bg-slate-900/70 p-5">
                       <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Example sentence</p>
                       <p className="mt-3 text-lg text-slate-200">{current.example}</p>
@@ -97,18 +107,13 @@ export default function VocabularyExercisesPage() {
                   </>
                 ) : (
                   <FeedbackBanner
-                    tone="warning"
+                    tone="error"
                     title="Correct translation"
-                    message={`${current.translation} — this word will come back later in the session.`}
+                    message={`${current.translation} — back to the weekly box. This word will come back later in the session.`}
                   />
                 )}
 
-                <button
-                  onClick={handleNextWord}
-                  className="inline-flex rounded-full bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-                >
-                  Next word
-                </button>
+                <Button onClick={handleNextWord}>Next word</Button>
               </>
             )}
           </div>

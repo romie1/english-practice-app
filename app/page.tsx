@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { Card, FeedbackBanner, PageHero, ProgressBar } from "@/components/site-shell";
+import { Button, Card, FeedbackBanner, PageHero, ProgressBar } from "@/components/site-shell";
 import { sentenceDeck, vocabDeck } from "@/lib/mock-data";
 
 export default function Home() {
@@ -19,36 +18,27 @@ export default function Home() {
           title="Sentence translation"
           description="Translate teacher sentences from Mandarin into natural English and check meaning, not just exact wording."
         >
-          <Link
-            href="/exercises/sentences"
-            className="mt-4 inline-flex rounded-full bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-          >
+          <Button href="/exercises/sentences" variant="primary" className="mt-4">
             Start sentence review
-          </Link>
+          </Button>
         </Card>
 
         <Card
           title="Vocabulary recall"
           description="See the English word, recall the meaning, reveal the answer, and decide whether it stays in the stack."
         >
-          <Link
-            href="/exercises/vocabulary"
-            className="mt-4 inline-flex rounded-full bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400"
-          >
+          <Button href="/exercises/vocabulary" variant="accent" className="mt-4">
             Practice vocabulary
-          </Link>
+          </Button>
         </Card>
 
         <Card
           title="Add content"
           description="Capture lessons immediately after class and push fresh sentences and words into the review queues."
         >
-          <Link
-            href="/add"
-            className="mt-4 inline-flex rounded-full border border-slate-700 px-4 py-2 text-sm font-semibold text-white transition hover:border-slate-500 hover:bg-slate-800"
-          >
+          <Button href="/add" variant="outline" className="mt-4">
             Add new lesson items
-          </Link>
+          </Button>
         </Card>
       </div>
 
