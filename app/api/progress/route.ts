@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireCurrentUser } from "@/lib/current-user";
 import { nextReviewState } from "@/lib/review";
 import { ExerciseType } from "@/generated/prisma/enums";
 
@@ -16,9 +17,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid payload" }, { status: 400 });
   }
 
-  // Single-profile app (see PROJECT_PLAN.md "Profile Model") — there is exactly one user
-  // until Supabase Auth (build order step 10) replaces this with the real session user.
-  const user = await prisma.user.findFirstOrThrow();
+  const user = await requireCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
 
   if (exerciseType === ExerciseType.SENTENCE) {
     const current = await prisma.sentence.findUniqueOrThrow({ where: { id: exerciseId } });

@@ -3,22 +3,13 @@ import { PrismaClient } from "../generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { sentenceDeck, vocabDeck } from "../lib/mock-data";
 
-// This app is single-profile by design (see PROJECT_PLAN.md "Profile Model"), so there is
-// exactly one User row. Its id is a placeholder until Supabase Auth is wired up (build order
-// step 10), at which point it should be updated to match the real auth.users row.
-const SEED_USER_ID = "00000000-0000-0000-0000-000000000001";
-const SEED_USER_EMAIL = "r.casio22@gmail.com";
-
+// No User row is seeded here: this app is single-profile (see PROJECT_PLAN.md "Profile
+// Model"), and lib/current-user.ts lazily creates that one User row, keyed by the real
+// Supabase Auth id, on first authenticated request.
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  await prisma.user.upsert({
-    where: { id: SEED_USER_ID },
-    update: {},
-    create: { id: SEED_USER_ID, email: SEED_USER_EMAIL },
-  });
-
   // Reusing the mock item's id as notionPageId just to make this seed idempotent (upsert
   // needs a unique key). Real rows will get a real Notion page id once step 9 lands.
   for (const sentence of sentenceDeck) {

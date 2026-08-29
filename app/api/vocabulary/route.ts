@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireCurrentUser } from "@/lib/current-user";
 import { getVocabQueue } from "@/lib/review";
 
 export async function GET() {
@@ -8,6 +9,11 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const user = await requireCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
   const body = await request.json();
   const word = typeof body.word === "string" ? body.word.trim() : "";
   const translation = typeof body.translation === "string" ? body.translation.trim() : "";
