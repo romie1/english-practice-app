@@ -50,7 +50,10 @@ app/
 components/                   → shared UI (Card, Button, FeedbackBanner, ProgressBar, etc.)
 lib/
   supabase.ts                 → db client
+  notion.ts                   → Notion API client (read-only)
   prisma/schema.prisma        → data models
+scripts/
+  import-notion.ts            → one-way sync: Notion database → Supabase
 styles/                       → globals.css, Tailwind config
 ```
 
@@ -100,6 +103,16 @@ Stack-of-cards UI, self-assessed recall (no typing/speaking required): see Engli
 
 **Data needed per word:** English word, translation, example sentence (optional), box/level, correct-streak count, last reviewed date, next-due date.
 
+## Content Import (Notion → Supabase)
+
+Your partner authors sentences/vocab in a Notion database (easier for her than the Add Content form). A one-way import script reads from Notion via the Notion API and upserts into Supabase — it never writes back to Notion.
+
+- **One-way only:** imports content fields (Mandarin text, translation(s), example sentence). Review state (`box`, `streak`, `lastReviewed`, `nextDue`) is owned entirely by Supabase and never touched by the import — those fields are set to their "new item" defaults on first import only, then managed exclusively by the app's review logic.
+- **Trigger:** run manually (`npm run import-notion` or similar) after she adds a batch of items — no need for real-time/live sync, since content changes in bursts (after each lesson), not continuously.
+- **Matching:** each Notion row needs a stable identifier (Notion page ID) stored alongside the Supabase row, so re-running the import updates existing rows instead of duplicating them.
+- **Auth:** Notion integration token + database ID stored as env vars, same pattern as Supabase keys.
+- The Add Content page stays as-is for quick single-item entry directly in the app; the Notion import is a separate, additive path for bulk entry, not a replacement.
+
 ## Data Models (Prisma / Supabase)
 
 - **User** — account, auth.
@@ -117,10 +130,11 @@ Stack-of-cards UI, self-assessed recall (no typing/speaking required): see Engli
 6. Build Exercises hub linking to Sentence Translation and Vocabulary, and the Add Content page, using placeholder JSON data (no DB yet).
 7. Implement the box/leveling review logic (weekly / 2-week review / monthly / mastered) for sentences, and the keep/remove + monthly refresher logic for vocabulary.
 8. Wire exercise pages to Supabase/Prisma so exercises and attempts persist.
-9. Add semantic-correctness grading (AI-graded) for sentence translation answers, plus Web Speech API for spoken input.
-10. Add Supabase Auth; gate progress-saving behind login.
-11. Deploy to Vercel, connect Supabase env vars.
-12. Add Vercel Analytics.
+9. Build the Notion → Supabase import script (`scripts/import-notion.ts`), matching on Notion page ID so re-runs update rather than duplicate.
+10. Add semantic-correctness grading (AI-graded) for sentence translation answers, plus Web Speech API for spoken input.
+11. Add Supabase Auth; gate progress-saving behind login.
+12. Deploy to Vercel, connect Supabase env vars.
+13. Add Vercel Analytics.
 
 ## Known Gaps / To-Do
 
