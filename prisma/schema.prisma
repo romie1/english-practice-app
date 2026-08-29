@@ -1,0 +1,71 @@
+// Prisma schema — learn more: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Box {
+  WEEKLY
+  REVIEW
+  MONTHLY
+  MASTERED
+}
+
+enum ExerciseType {
+  SENTENCE
+  VOCAB_WORD
+}
+
+// Mirrors the id of the corresponding row in Supabase's auth.users table.
+model User {
+  id        String   @id @db.Uuid
+  email     String   @unique
+  createdAt DateTime @default(now())
+
+  attempts Attempt[]
+}
+
+model Sentence {
+  id                   String    @id @default(cuid())
+  notionPageId         String?   @unique
+  mandarinText         String
+  acceptedTranslations String[]
+  difficulty           Int?
+  box                  Box       @default(WEEKLY)
+  streak               Int       @default(0)
+  lastReviewedAt       DateTime?
+  nextDueAt            DateTime?
+  createdAt            DateTime  @default(now())
+}
+
+model VocabWord {
+  id             String    @id @default(cuid())
+  notionPageId   String?   @unique
+  word           String
+  translation    String
+  example        String?
+  box            Box       @default(WEEKLY)
+  streak         Int       @default(0)
+  lastReviewedAt DateTime?
+  nextDueAt      DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+// exerciseId points at a Sentence.id or VocabWord.id depending on exerciseType.
+// Not modeled as a Prisma relation since it's polymorphic across two tables.
+model Attempt {
+  id           String       @id @default(cuid())
+  userId       String       @db.Uuid
+  exerciseId   String
+  exerciseType ExerciseType
+  answerGiven  String
+  correct      Boolean
+  createdAt    DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}
