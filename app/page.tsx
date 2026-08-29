@@ -1,9 +1,25 @@
 import { Button, Card, FeedbackBanner, PageHero, ProgressBar } from "@/components/site-shell";
-import { sentenceDeck, vocabDeck } from "@/lib/mock-data";
+import { prisma } from "@/lib/prisma";
+import { Box } from "@/generated/prisma/enums";
 
-export default function Home() {
-  const sentenceProgress = Math.min((sentenceDeck.length / 5) * 100, 100);
-  const vocabProgress = Math.min((vocabDeck.length / 5) * 100, 100);
+// Prisma reads aren't a dynamic signal Next.js detects on its own (unlike `fetch`/cookies/headers),
+// so without this the page gets prerendered once at build time with stale data baked in.
+export const dynamic = "force-dynamic";
+
+function graduatedPercent(items: { box: Box }[]) {
+  if (items.length === 0) return 0;
+  const graduated = items.filter((item) => item.box !== Box.WEEKLY).length;
+  return (graduated / items.length) * 100;
+}
+
+export default async function Home() {
+  const [sentences, words] = await Promise.all([
+    prisma.sentence.findMany({ select: { box: true } }),
+    prisma.vocabWord.findMany({ select: { box: true } }),
+  ]);
+
+  const sentenceProgress = graduatedPercent(sentences);
+  const vocabProgress = graduatedPercent(words);
 
   return (
     <main className="space-y-8">
@@ -43,7 +59,7 @@ export default function Home() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
-        <Card title="Current study rhythm" description="A simple overview of the weekly and monthly review flow.">
+        <Card title="Current study rhythm" description="Share of each stack that has graduated out of the weekly box.">
           <div className="space-y-5 pt-2">
             <ProgressBar value={sentenceProgress} label="Sentence queue" />
             <ProgressBar value={vocabProgress} label="Vocabulary queue" />
