@@ -4,7 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 const navItems = [
   { href: "/", label: "Home" },
   { href: "/about", label: "About" },
+  { href: "/exercises", label: "Exercises" },
   { href: "/add", label: "Add Content" },
+  { href: "/import", label: "Import" },
 ];
 
 export async function SiteHeader() {
