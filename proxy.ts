@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/auth"];
+// const PUBLIC_PATHS = ["/login", "/auth"]; // unused while the login gate below is disabled
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -27,15 +27,18 @@ export async function proxy(request: NextRequest) {
   );
 
   // getClaims() verifies the JWT locally instead of trusting the cookie as-is.
-  const { data } = await supabase.auth.getClaims();
+  await supabase.auth.getClaims();
 
-  const isPublicPath = PUBLIC_PATHS.some((path) => request.nextUrl.pathname.startsWith(path));
-
-  if (!data?.claims && !isPublicPath) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    return NextResponse.redirect(url);
-  }
+  // TEMPORARY: magic-link sign-in isn't working end-to-end yet (Supabase keeps reporting
+  // the link as expired/invalid even on a fresh click — still unresolved). The login gate
+  // is disabled for now so the app is usable; lib/current-user.ts falls back to a fixed
+  // local profile to match. Re-enable this redirect once login is fixed.
+  // const isPublicPath = PUBLIC_PATHS.some((path) => request.nextUrl.pathname.startsWith(path));
+  // if (!data?.claims && !isPublicPath) {
+  //   const url = request.nextUrl.clone();
+  //   url.pathname = "/login";
+  //   return NextResponse.redirect(url);
+  // }
 
   return response;
 }
