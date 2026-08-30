@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Card, FeedbackBanner, Input } from "@/components/site-shell";
 import { getBoxDisplayLabel, isAcceptedTranslation, nextReviewState } from "@/lib/review";
 import type { Sentence } from "@/generated/prisma/client";
@@ -24,13 +24,73 @@ function saveProgress(exerciseId: string, answerGiven: string, correct: boolean)
   }).catch((error) => console.error("Failed to save progress", error));
 }
 
+// Semantic correctness varies in phrasing more than a substring check can capture, so the
+// AI grader is only called when the fast local check doesn't already find a match.
+async function gradeAnswer(mandarinText: string, acceptedTranslations: string[], answer: string) {
+  if (isAcceptedTranslation(answer, acceptedTranslations)) {
+    return true;
+  }
+
+  try {
+    const response = await fetch("/api/grade", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mandarinText, acceptedTranslations, answer }),
+    });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return Boolean(data.correct);
+  } catch (error) {
+    console.error("AI grading request failed", error);
+    return false;
+  }
+}
+
+function useSpeechToText(onResult: (transcript: string) => void) {
+  const [listening, setListening] = useState(false);
+  const [supported] = useState(
+    () => typeof window !== "undefined" && Boolean(window.SpeechRecognition ?? window.webkitSpeechRecognition)
+  );
+  const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const onResultRef = useRef(onResult);
+
+  useEffect(() => {
+    onResultRef.current = onResult;
+  }, [onResult]);
+
+  useEffect(() => {
+    const SpeechRecognitionCtor = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+    if (!SpeechRecognitionCtor) return;
+
+    const recognition = new SpeechRecognitionCtor();
+    recognition.lang = "en-US";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => onResultRef.current(event.results[0][0].transcript);
+    recognition.onend = () => setListening(false);
+    recognition.onerror = () => setListening(false);
+
+    recognitionRef.current = recognition;
+  }, []);
+
+  function start() {
+    if (!recognitionRef.current || listening) return;
+    setListening(true);
+    recognitionRef.current.start();
+  }
+
+  return { start, listening, supported };
+}
+
 export function SentenceSession({ initialDeck }: { initialDeck: Sentence[] }) {
   const [deck, setDeck] = useState(() => initialDeck.map((item) => ({ ...item })));
   const [queue, setQueue] = useState(() => initialDeck.map((_, i) => i));
   const [answer, setAnswer] = useState("");
   const [attempts, setAttempts] = useState(0);
   const [result, setResult] = useState<Result>(null);
+  const [grading, setGrading] = useState(false);
   const [encouragement, setEncouragement] = useState(ENCOURAGEMENTS[0]);
+  const speech = useSpeechToText((transcript) => setAnswer((prev) => (prev ? `${prev} ${transcript}` : transcript)));
 
   const currentIndex = queue.length > 0 ? queue[0] : null;
   const current = currentIndex !== null ? deck[currentIndex] : null;
@@ -47,9 +107,11 @@ export function SentenceSession({ initialDeck }: { initialDeck: Sentence[] }) {
     saveProgress(item.id, answerGiven, correct);
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     if (!current || currentIndex === null) return;
-    const correct = isAcceptedTranslation(answer, current.acceptedTranslations);
+    setGrading(true);
+    const correct = await gradeAnswer(current.mandarinText, current.acceptedTranslations, answer);
+    setGrading(false);
 
     if (correct) {
       applyReviewResult(currentIndex, true, answer);
@@ -121,9 +183,21 @@ export function SentenceSession({ initialDeck }: { initialDeck: Sentence[] }) {
           />
           <div className="mt-4 flex flex-wrap gap-3">
             {result === null || result === "retry" ? (
-              <Button onClick={handleSubmit} disabled={!answer.trim()}>
-                Check answer
-              </Button>
+              <>
+                <Button onClick={handleSubmit} disabled={!answer.trim() || grading}>
+                  {grading ? "Checking..." : "Check answer"}
+                </Button>
+                {speech.supported ? (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    onClick={speech.start}
+                    disabled={speech.listening || grading}
+                  >
+                    {speech.listening ? "Listening..." : "🎤 Speak answer"}
+                  </Button>
+                ) : null}
+              </>
             ) : (
               <Button onClick={handleNextCard}>
                 {queue.length === 1 ? "Finish session" : "Next sentence"}
