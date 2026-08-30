@@ -1,4 +1,11 @@
 // Prisma schema — learn more: https://pris.ly/d/prisma-schema
+//
+// Models the "English Learning Exam App" spec v1.1 (see PROJECT_PLAN.md).
+//
+// The central split: content fields are owned by Notion/Excel and are overwritten on every
+// sync, while review state is owned by the app and must survive every sync and re-import
+// (spec §12). They live on the same rows but are never written by the same code path —
+// the importer touches only the content block, the review engine only the state block.
 
 generator client {
   provider = "prisma-client"
@@ -9,63 +16,135 @@ datasource db {
   provider = "postgresql"
 }
 
-enum Box {
-  WEEKLY
+enum QuestionType {
+  PRODUCTION
+  RECOGNITION
+  CHOICE
+}
+
+enum Skill {
+  VOCABULARY
+  PHRASE
+  PATTERN
+  GRAMMAR
+  SYNONYM
+  CONFUSABLE
+}
+
+// Three-way result (spec §4) — replaces the old boolean correct/incorrect.
+enum AttemptResult {
+  CORRECT
+  ALMOST
+  INCORRECT
+}
+
+enum TargetStatus {
+  NEW
+  LEARNING
   REVIEW
-  MONTHLY
   MASTERED
 }
 
-enum ExerciseType {
-  SENTENCE
-  VOCAB_WORD
+// The smallest knowledge point being tested, e.g. "have the potential to + V" (PAT-0001).
+// Scheduling and mastery live here; several Questions may test the same Target.
+model Target {
+  // The `Target ID` from Notion/Excel — a stable, human-authored key like "PAT-0001",
+  // not a generated id, so sync and import can address it directly.
+  id    String @id
+  label String // human-readable `Target` column
+  skill Skill
+
+  // --- app-owned review state (spec §12, Target level) ---
+  // stage 0 = never reviewed; 1..6 index REVIEW_INTERVAL_DAYS in lib/review.ts.
+  stage          Int          @default(0)
+  streak         Int          @default(0) // consecutive CORRECT results
+  status         TargetStatus @default(NEW)
+  nextDueAt      DateTime?
+  lastReviewedAt DateTime?
+  correctCount   Int          @default(0)
+  almostCount    Int          @default(0)
+  incorrectCount Int          @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  questions Question[]
+
+  @@index([nextDueAt])
+  @@index([status])
 }
 
-// Mirrors the id of the corresponding row in Supabase's auth.users table.
-model User {
-  id        String   @id @db.Uuid
-  email     String   @unique
+// One Notion page / one Excel row / one question variation.
+model Question {
+  // The `ID` column, e.g. "PAT-0001-Q01". Stable across content edits (spec §9) and the
+  // upsert key for BOTH Notion sync and Excel import (spec §11), which is why it is the
+  // primary key rather than the Notion page UUID — an Excel row has no UUID.
+  id       String @id
+  targetId String
+  target   Target @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  // --- content: owned by Notion/Excel, overwritten on sync ---
+  type            QuestionType
+  prompt          String // the `Question` column
+  answer          String
+  acceptedAnswers String[] // `Accepted Answers`, split on " || "
+  choiceA         String?
+  choiceB         String?
+  choiceC         String?
+  choiceD         String?
+  correctOption   String? // "A" | "B" | "C" | "D", Choice questions only
+  hint            String?
+  explanation     String?
+  noteTitle       String?
+  noteUrl         String?
+  relatedNoteTitle String?
+  relatedNoteUrl   String?
+  dateAdded       DateTime // the `Date Added` column, drives By Date Added mode
+
+  // --- provenance ---
+  notionPageId String? @unique // null for Excel-only rows
+  // Hash of the content fields above. Lets a sync classify a row as Unchanged without
+  // comparing every column, and without writing when nothing actually changed (spec §10).
+  contentHash  String
+
+  // --- app-owned review state (spec §12, Question level) ---
+  timesShown     Int            @default(0)
+  correctCount   Int            @default(0)
+  almostCount    Int            @default(0)
+  incorrectCount Int            @default(0)
+  hintUsedCount  Int            @default(0)
+  lastResult     AttemptResult?
+  lastReviewedAt DateTime?
+
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   attempts Attempt[]
+
+  @@index([targetId])
+  @@index([dateAdded])
+  @@index([lastResult])
 }
 
-model Sentence {
-  id                   String    @id @default(cuid())
-  notionPageId         String?   @unique
-  mandarinText         String
-  acceptedTranslations String[]
-  difficulty           String?
-  box                  Box       @default(WEEKLY)
-  streak               Int       @default(0)
-  lastReviewedAt       DateTime?
-  nextDueAt            DateTime?
-  createdAt            DateTime  @default(now())
-}
-
-model VocabWord {
-  id             String    @id @default(cuid())
-  notionPageId   String?   @unique
-  word           String
-  translation    String
-  example        String?
-  box            Box       @default(WEEKLY)
-  streak         Int       @default(0)
-  lastReviewedAt DateTime?
-  nextDueAt      DateTime?
-  createdAt      DateTime  @default(now())
-}
-
-// exerciseId points at a Sentence.id or VocabWord.id depending on exerciseType.
-// Not modeled as a Prisma relation since it's polymorphic across two tables.
+// Full history log — the basis for Recent Mistakes, variation rotation, and future stats.
+// Never touched by sync or import.
 model Attempt {
-  id           String       @id @default(cuid())
-  userId       String       @db.Uuid
-  exerciseId   String
-  exerciseType ExerciseType
-  answerGiven  String
-  correct      Boolean
-  createdAt    DateTime     @default(now())
+  id         String   @id @default(cuid())
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  // Denormalized so Target-level history survives a question being regrouped under a
+  // different Target (spec §10) and can be queried without a join.
+  targetId   String
 
-  user User @relation(fields: [userId], references: [id])
+  result      AttemptResult
+  answerGiven String
+  hintUsed    Boolean       @default(false)
+  // True when the learner used Mark Correct/Almost/Incorrect to override auto-grading.
+  overridden  Boolean       @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([questionId, createdAt])
+  @@index([targetId, createdAt])
+  @@index([createdAt])
 }

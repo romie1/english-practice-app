@@ -14,7 +14,7 @@ export default function AboutPage() {
           title="Why this app exists"
           description="It bridges the gap between lesson intake and long-term retention."
         >
-          <p className="text-sm leading-7 text-slate-300">
+          <p className="text-sm leading-7 text-gunmetal-300">
             Many language learners collect useful phrases and words but struggle to retain them because the review rhythm is inconsistent.
             This app turns study sessions into a simple system: add content immediately, review it in the right queue, and keep only what is truly sticking.
           </p>
@@ -24,7 +24,7 @@ export default function AboutPage() {
           title="The learning model"
           description="The app uses a box-based review cadence rather than a rigid single schedule."
         >
-          <ul className="list-disc space-y-2 pl-5 text-sm leading-7 text-slate-300">
+          <ul className="list-disc space-y-2 pl-5 text-sm leading-7 text-gunmetal-300">
             <li>Weekly review for new and recently weak items.</li>
             <li>Two-week review for items that were remembered once.</li>
             <li>Monthly review for stronger material.</li>

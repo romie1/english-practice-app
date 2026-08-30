@@ -1,141 +1,328 @@
 # English Practice App — Project Plan
 
+> **Scope change (30 Aug 2026).** This plan was rewritten against the *English Learning Exam
+> App Developer Specification v1.1*. That specification is the source of truth for product
+> behavior; this file maps it onto the codebase and records the decisions it leaves open.
+> The original plan (Mandarin sentence translation + vocabulary recall, Leitner boxes) is
+> superseded — see "What carries over" below for what survives the change.
+
 ## Purpose
 
-A personal web app for practicing English via:
-1. Translating Mandarin sentences (from Mandarin teacher) into English.
-2. Testing English vocabulary recall.
-3. General practice/exercises on new English words and sentences.
+A retrieval-practice engine for an English learner at B1–B2 working toward IELTS Band 7.
+It tests whether the learner can:
+
+1. produce useful English from Chinese;
+2. recognize one intended meaning of an English item;
+3. choose the most natural word, collocation, or usage in context.
+
+Notion remains the knowledge library and the source of truth for **question content**. The
+app owns **all review history, mastery, and scheduling** and never writes those back.
 
 ## Tech Stack
 
-- **Framework:** Next.js (React, App Router). Most common framework in LLM training data — best fit since an AI will write most of the code.
-- **Backend:** No separate backend framework. Use Next.js API routes (`app/api/...`) as the backend. One codebase, one deployment.
-- **Database:** Supabase (Postgres, free tier). Well-documented, LLM-friendly, includes auth.
-- **ORM:** Prisma — easier and more reliable for an AI to generate schema/queries than raw SQL.
-- **Auth:** Supabase Auth (email/password or magic link) — needed to persist per-user progress.
-- **Styling:** Tailwind CSS — pairs natively with Next.js, consistent bold/minimal look with no custom CSS files.
-- **Speech input:** Browser Web Speech API (free, built-in) for spoken translation answers — no extra service needed for v1.
-- **Analytics:** Vercel Analytics (free, zero-config, same deploy target).
-- **Hosting:** Vercel (free tier). Built by the Next.js team, zero-config deploys from GitHub.
+Unchanged from the original build — all of it still fits:
 
-## Design System
+- **Framework:** Next.js (App Router, React, TypeScript).
+- **Backend:** Next.js API routes (`app/api/...`). One codebase, one deployment.
+- **Database:** Supabase (Postgres, free tier).
+- **ORM:** Prisma 7 with the `pg` driver adapter — pooled connection at runtime, direct
+  connection for migrations.
+- **Styling:** Tailwind CSS.
+- **Notion:** official `@notionhq/client`.
+- **Excel:** `xlsx` (SheetJS) for `.xlsx` parsing — *new dependency, not yet added.*
+- **Speech input:** Web Speech API (browser-native) for spoken Production answers.
+- **Analytics:** Vercel Analytics.
+- **Hosting:** Vercel.
 
-- **Colors:** neutral gray/white base + one bold accent color for interactive elements; distinct green/red pair for correct/incorrect feedback.
-- **Typography:** Inter for UI chrome; same family at heavier weight (600–700) and larger size for the actual Mandarin/English content being tested, so it's the visual focal point.
-- **Layout:** generous whitespace, card-based exercise UI, large tap-friendly buttons.
-- **Feedback pattern:** correct = accent/green highlight + short affirmation; incorrect = show correct answer inline, non-punitive tone.
-- **Progress indicator:** visible "X of Y cards left" on every exercise session.
+## Core concepts
 
-## Profile Model
+### Target
 
-Single profile — no separate "teacher" and "student" accounts. You're the one both transcribing your teacher's sentences/words and studying them, so a second role would only add auth complexity with no real benefit. Instead, one account with two modes: an "Add Content" screen for quick entry after lessons, and the existing Study pages (Sentence Translation, Vocabulary) for review. If a second person ever needs independent access later, a `role` field can be added to the User model at that point without a rebuild.
-
-## Project Structure
+The smallest knowledge point being tested. Several Questions may test the same Target.
 
 ```
-app/
-  page.tsx                    → home
-  about/page.tsx              → about
-  exercises/
-    page.tsx                  → exercises hub
-    sentences/page.tsx        → sentence translation
-    vocabulary/page.tsx       → vocabulary practice
-  add/
-    page.tsx                  → add content (new sentences + vocab words)
-  api/
-    sentences/route.ts        → CRUD for sentence exercises
-    vocabulary/route.ts       → CRUD for vocab exercises
-    progress/route.ts         → save/fetch user progress
-components/                   → shared UI (Card, Button, FeedbackBanner, ProgressBar, etc.)
-lib/
-  supabase.ts                 → db client
-  notion.ts                   → Notion API client (read-only)
-  prisma/schema.prisma        → data models
-scripts/
-  import-notion.ts            → one-way sync: Notion database → Supabase
-styles/                       → globals.css, Tailwind config
+Target ID: PAT-0001          Target: have the potential to + V
+  └── PAT-0001-Q01, PAT-0001-Q02, PAT-0001-Q03
 ```
 
-## Pages
+Scheduling and mastery are managed at **Target** level. Per-Question history is retained
+for Recent Mistakes and for rotating variations.
 
-### Home
-Placeholder landing page — intro to the app, links into Exercises.
+### Question
 
-### About
-Placeholder page explaining the app's purpose.
+One Notion page / one Excel row / one row in the `Question` table. Carries the prompt,
+answer(s), type, hints, and note links.
 
-### Exercises (hub)
-Links to Sentence Translation and Vocabulary pages.
+### Note
 
-### Add Content
-Quick-entry form used right after each lesson: add a new Mandarin sentence (+ accepted English translation), or add a new vocabulary word (+ translation, optional example sentence). New items enter the relevant stack at the base "new/weekly" level.
+The Notion page to reopen when relearning. Each Question has at most one primary Note and
+one Related Note. Target and Note may differ.
 
-### Sentence Translation
+## Question types
 
-Stack-of-cards UI. Teacher's Mandarin sentences are translated by typing or speaking (Web Speech API) the English translation; the AI grades for semantic correctness (not exact string match, since valid translations vary in phrasing) and shows the accepted correct translation alongside feedback.
+| Type | Direction | Graded by | Hint |
+|---|---|---|---|
+| **Production** | Chinese → English | Normalized match against `Answer` + `Accepted Answers`, manual override always available | English scaffold with the Target blanked — never reveals the Target |
+| **Recognition** | English → one primary Chinese sense | Match against the one primary answer | Short contextual English example that doesn't translate it |
+| **Choice** | Select most natural item in context | `Correct Option` (A–D), 2–4 options | None |
 
-**Review logic (Leitner-style, adapted from a straight weekly/monthly split):**
+## Answer results
 
-A single weekly/monthly split risks losing sentences right after they're first learned — freshly-correct items are the most likely to be forgotten again within days, not weeks. Instead, use leveled boxes:
+Three results, not two: **Correct**, **Almost**, **Incorrect**.
 
-- New sentence, wrong → stays in the weekly stack, retested next week.
-- Right once → moves to a "review" pool, retested in ~2 weeks.
-- Right twice in a row → moves to the monthly pool.
-- Wrong at any stage → drops back to the weekly stack.
-- Right 3 months running → archived as "mastered" (removed from monthly test) so the monthly review doesn't grow unbounded.
+- **Correct** — meaning preserved, Target used correctly.
+- **Almost** — Target substantially correct but a minor non-target grammar/spelling/wording
+  issue remains, or meaning mostly preserved needing a small correction.
+- **Incorrect** — Target missing or misused, key grammar wrong, or meaning materially changed.
 
-**Cadence:**
-- Weekly: new sentences added by you; weekly stack (new + recently-wrong) tested.
-- Every ~2 weeks: "review pool" sentences retested.
-- Monthly: full active stack (everything not yet mastered) retested.
+The learner can **always** override with Mark Correct / Mark Almost / Mark Incorrect.
 
-**Data needed per sentence:** Mandarin text, accepted English translation(s), box/level, correct-streak count, last reviewed date, next-due date.
+**Production normalization:** before comparing, normalize capitalization, surrounding
+punctuation, repeated spaces, and common contraction variants. Compare against both `Answer`
+and `Accepted Answers`.
 
-### Vocabulary
+**Hint effect:** record whether a hint was used. A correct answer *after* a hint caps at
+`Almost` by default, overridable.
 
-Stack-of-cards UI, self-assessed recall (no typing/speaking required): see English word → recall translation mentally → click to reveal → choose "Keep in stack" or "Remove from stack."
+Deterministic matching + manual override is sufficient for the MVP. LLM/semantic grading is
+a Phase 2 enhancement and must still enforce correct Target use.
 
-**Refinements:**
-- "Remove" doesn't mean gone forever — removed words route into a monthly refresher pass, since self-assessed "I know this" fades faster than expected.
-- Randomize card order each session to avoid positional memorization instead of true recall.
-- Optionally show a short example sentence with the word — context recall is stronger than isolated word recall.
+## Review behavior
 
-**Data needed per word:** English word, translation, example sentence (optional), box/level, correct-streak count, last reviewed date, next-due date.
+### Same session
 
-## Content Import (Notion → Supabase)
+- **Incorrect** → show answer + explanation; requeue after **at least 3 other questions**, or
+  at session end.
+- **Almost** → show the difference; requeue after at least 3 other questions, or at session end.
+- **Correct** → do not repeat this session unless explicitly selected.
 
-Your partner authors sentences/vocab in a Notion database (easier for her than the Add Content form). A one-way import script reads from Notion via the Notion API and upserts into Supabase — it never writes back to Notion.
+### Spaced repetition (Target level)
 
-- **One-way only:** imports content fields (Mandarin text, translation(s), example sentence). Review state (`box`, `streak`, `lastReviewed`, `nextDue`) is owned entirely by Supabase and never touched by the import — those fields are set to their "new item" defaults on first import only, then managed exclusively by the app's review logic.
-- **Trigger:** run manually (`npm run import-notion` or similar) after she adds a batch of items — no need for real-time/live sync, since content changes in bursts (after each lesson), not continuously.
-- **Matching:** each Notion row needs a stable identifier (Notion page ID) stored alongside the Supabase row, so re-running the import updates existing rows instead of duplicating them.
-- **Auth:** Notion integration token + database ID stored as env vars, same pattern as Supabase keys.
-- The Add Content page stays as-is for quick single-item entry directly in the app; the Notion import is a separate, additive path for bulk entry, not a replacement.
+Stage ladder on consecutive Correct results:
 
-## Data Models (Prisma / Supabase)
+| Stage | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Interval | 1 day | 3 days | 7 days | 14 days | 30 days | 60 days (maintenance) |
 
-- **User** — account, auth.
-- **Sentence** — mandarin text, correct translation(s), difficulty, box/level, streak, lastReviewed, nextDue.
-- **VocabWord** — word, translation, example, box/level, streak, lastReviewed, nextDue.
-- **Attempt** — userId, exerciseId (sentence or word), exercise type, answer given, correct (bool), timestamp. This log is what turns the app into a real learning tool — it's the basis for future stats (accuracy over time, weak spots, streaks).
+- **Almost** — does not advance the stage; schedules for tomorrow; keeps long-term history.
+- **Incorrect** — clears the consecutive-correct streak; resets to the first stage; schedules
+  for tomorrow; retains historical counts and logs.
 
-## Build Order (what to ask the coding AI, in sequence)
+### Variation selection
 
-1. Create a GitHub repo and push the project to it — do this before/alongside scaffolding so every step afterward is committed as you go (also required for Vercel's GitHub-connected deploy).
-2. Scaffold Next.js (App Router) + Tailwind + TypeScript project with the folder structure above.
-3. Set up Supabase project + Prisma schema for User, Sentence, VocabWord, Attempt (including box/streak/due-date fields).
-4. Build design system: base components (Button, Card, Input, FeedbackBanner, ProgressBar) styled per the palette/type above.
-5. Build Home and About pages with placeholder copy.
-6. Build Exercises hub linking to Sentence Translation and Vocabulary, and the Add Content page, using placeholder JSON data (no DB yet).
-7. Implement the box/leveling review logic (weekly / 2-week review / monthly / mastered) for sentences, and the keep/remove + monthly refresher logic for vocabulary.
-8. Wire exercise pages to Supabase/Prisma so exercises and attempts persist.
-9. Build the Notion → Supabase import script (`scripts/import-notion.ts`), matching on Notion page ID so re-runs update rather than duplicate.
-10. Add semantic-correctness grading (AI-graded) for sentence translation answers, plus Web Speech API for spoken input.
-11. Add Supabase Auth; gate progress-saving behind login.
-12. Deploy to Vercel, connect Supabase env vars.
-13. Add Vercel Analytics.
+When a Target comes due, pick the **least-seen eligible** Question first. Never show the same
+Question twice consecutively unless it's the only variation, or it was requeued after an error.
 
-## Known Gaps / To-Do
+## Mastery
 
-- **Add Content page has no working form logic.** The forms on `/add` are UI only — no state, no submit handler, nothing is saved. Needs wiring once persistence (step 8) is in place, or a localStorage stopgap before then.
+A Target becomes `Mastered` when **all** hold:
+
+1. five consecutive Correct results;
+2. at least three distinct variations answered correctly (or all of them if fewer than three exist);
+3. the Target has reached the 30-day stage.
+
+Mastered Targets stay on the 60-day maintenance interval and remain available in Random and
+By Target. A Mastered Target answered Incorrect → status back to `Review`, scheduled for
+tomorrow, history preserved.
+
+## Practice modes
+
+| Mode | Operates on | Notes |
+|---|---|---|
+| **Due Review** | Target | Due today or overdue |
+| **Recent Mistakes** | Question | Recently Incorrect or Almost |
+| **By Date Added** | Question | Yesterday, day before, or any date/range |
+| **Random** | Question | Random eligible, with filters |
+| **By Target** | Target | One Target and its variations |
+| **Browse / Self-test** | Question | List-style, answer hidden until revealed |
+
+Filters across modes: Type, Skill, Date Added, Target, Mastery status.
+
+## Shared question schema
+
+One Notion page or one Excel row = one Question. Column names are **fixed and case-sensitive**
+for automatic mapping — no manual column mapping at import.
+
+| Column | Required | Type / allowed values |
+|---|---:|---|
+| ID | Yes | Text, unique — e.g. `PAT-0001-Q01` |
+| Target ID | Yes | Text — e.g. `PAT-0001` |
+| Date Added | Yes | Date `yyyy-mm-dd` (Notion: `Created time`) |
+| Type | Yes | Production / Recognition / Choice |
+| Question | Yes | Text (newlines supported) |
+| Choice A | Choice only | Text |
+| Choice B | Choice only | Text |
+| Choice C | Optional | Text |
+| Choice D | Optional | Text |
+| Correct Option | Choice only | A / B / C / D |
+| Answer | Yes | Text (for Choice, include label + text) |
+| Accepted Answers | Optional | Alternatives separated by ` \|\| ` (space-pipe-pipe-space) |
+| Target | Yes | Text |
+| Skill | Yes | Vocabulary / Phrase / Pattern / Grammar / Synonym / Confusable |
+| Hint | Optional | Text; blank for Choice |
+| Note Title | Optional | Text |
+| Note URL | Optional | HTTPS URL |
+| Related Note Title | Optional | Text |
+| Related Note URL | Optional | HTTPS URL |
+| Explanation | Optional | Text |
+
+### ID rules
+
+Target prefixes: `VOC` Vocabulary · `PHR` Phrase · `PAT` Sentence Pattern · `GRM` Grammar ·
+`SYN` Synonym Set · `CON` Confusable Set.
+
+IDs are **stable**. Editing content must never change an ID.
+
+## App-owned state — never overwritten by sync or import
+
+**Question level:** times shown · Correct/Almost/Incorrect counts · last reviewed ·
+last result · hint-used count · mistake history.
+
+**Target level:** current stage · consecutive-correct streak · next due date ·
+status (New/Learning/Review/Mastered) · distinct variations answered correctly ·
+cumulative history.
+
+These are internal fields. They appear in neither the Excel schema nor the Notion database,
+and must survive every sync and re-import.
+
+## Notion synchronization (MVP requirement)
+
+**One-way: Notion `Exam Bank` → App.** The app must never create, edit, archive, restore, or
+delete Notion pages, and never writes review data back.
+
+The flow is **stage → validate → preview → confirm → apply**. Nothing is written until the
+user confirms:
+
+1. User connects the Notion integration, scoped to the `Exam Bank` database only.
+2. A visible **Sync from Notion** action in the app.
+3. Retrieve *all* pages via paginated requests and **stage** them.
+4. Validate the complete staged dataset.
+5. Preview counts: **New · Updated · Unchanged · Skipped · Error**.
+6. User confirms.
+7. Apply valid changes; report page/property-level errors for the rest.
+
+Automatic sync at launch may be offered later, but the manual action stays.
+
+### Upsert rules
+
+Keyed on the stable **`ID` property** (not the Notion page UUID — that's what lets Notion sync
+and Excel import share one validator and one upsert path):
+
+- new ID → create;
+- existing ID, changed content → update **content only**;
+- existing ID, identical content → Unchanged, skip;
+- blank / duplicate / invalid ID → skip, report the exact page and field.
+
+Sync must never overwrite Question- or Target-level review state.
+
+### Deletion safety
+
+Absence from a sync result **never** deletes locally. Archiving or deleting a Notion page
+never erases local review history. Explicit deactivation is out of MVP scope.
+
+### Security
+
+Official Notion API, dedicated integration authorized only for `Exam Bank`. The integration
+secret never enters the Excel file, the repository, logs, or client-visible output. Provide a
+way to disconnect or replace the connection. Clear errors on revoked access, missing database,
+or missing/incompatible properties.
+
+## Excel import (backup / bulk path)
+
+Same validation, mapping, and ID-based upsert rules as Notion sync:
+
+1. Select `.xlsx` → 2. auto-map by exact header name → 3. validate whole file →
+4. preview New / Updated / Duplicate-Unchanged / Skipped / Error →
+5. confirm → 6. report result with row-level errors.
+
+Reimporting the same file creates no duplicates. Updating a row by ID preserves all history.
+*Recommended (Phase 2): Undo Last Import.*
+
+## Open decisions
+
+Two things must be settled before implementation, both flagged by the spec itself:
+
+1. **Target ID reassignment (spec §10).** When an existing Question's `Target ID` changes,
+   what happens to Target-level state? Question-level history follows the Question either
+   way. Proposed default: **start fresh on the new Target**, with the old Target's history
+   frozen in place, and the change surfaced explicitly in the sync preview (never silent).
+   Alternatives: merge into the new Target's existing stats, or leave it on the old Target.
+2. **Existing seed data.** The current database holds 3 sentences, 3 vocab words, 0 attempts
+   — all placeholder. Proposed: **discard** on migration; there is no real review history to
+   preserve.
+
+## What carries over from the current build
+
+**Kept as-is:** Next.js + Tailwind + TypeScript scaffold · Supabase + Prisma setup and
+connection strategy · the design system (`components/site-shell.tsx` — Button, Card, Input,
+FeedbackBanner, ProgressBar) · Inter typography · Notion client auth, pagination, and the
+data-sources API handling in `scripts/import-notion.ts` · Web Speech API input · Vercel
+Analytics · the AI grading call in `lib/grade-translation.ts` (redirected at Production
+answers in Phase 2).
+
+**Replaced:** `Sentence` / `VocabWord` models → `Target` / `Question` + two levels of review
+state · `lib/review.ts` Leitner boxes → the fixed 1/3/7/14/30/60 ladder with Almost handling
+and explicit mastery criteria · `Attempt.correct: Boolean` → three-value result ·
+the two fixed exercise pages → six practice modes · the CLI import script → an in-app staged
+sync with a preview gate.
+
+**Deferred:** Supabase Auth. The login gate is currently disabled (`proxy.ts`) because
+magic-link sign-in isn't working end-to-end; the spec describes a single-learner tool and
+never mentions auth, so this stays parked until the core rebuild lands.
+
+## Build order
+
+**Phase 1 — foundation**
+
+1. Replace the Prisma schema: `Target`, `Question`, `QuestionState`, `TargetState`,
+   `Attempt` (three-value result, hint-used flag). Migrate; discard placeholder data.
+2. Rewrite `lib/review.ts` against the fixed interval ladder, Almost semantics, and the
+   three-part mastery rule. Pure functions, unit-testable.
+3. Shared validation + mapping module for the 19-column schema — one implementation used by
+   **both** Notion sync and Excel import (spec §11 requires this).
+4. Shared ID-based upsert + differ that classifies every incoming row as
+   New / Updated / Unchanged / Skipped / Error without writing anything.
+
+**Phase 2 — ingestion**
+
+5. Notion sync: staged fetch → validate → preview UI → confirm → apply, with per-page/property
+   errors and the Target ID change flag.
+6. Excel import: upload → same validator → same preview → confirm → apply, with row-level errors.
+7. Connection management: connect / disconnect / replace, with clear failure messages.
+
+**Phase 3 — practice**
+
+8. Question renderers for the three types, with type-specific hint behavior.
+9. Grading + the three-result flow with always-available manual override and hint capping.
+10. Session engine: variation rotation, requeue-after-3, session summary.
+11. Practice modes: Due Review, Recent Mistakes, By Date Added, Random, By Target,
+    Browse/Self-test — plus the shared filter set.
+12. Notion note links surfaced on every question.
+
+**Phase 4 — later**
+
+13. Undo Last Import · optional background sync · semantic Production grading ·
+    explicit question deactivation · re-enable auth if it's ever wanted.
+
+## Acceptance criteria
+
+From spec §13, verbatim in intent:
+
+- Connect the designated Notion `Exam Bank` and trigger sync manually.
+- Sync is one-way and never modifies Notion.
+- Preview shows New / Updated / Unchanged / Skipped / Error before any mutation.
+- Re-syncing unchanged content creates no duplicates.
+- Updating content under the same ID preserves all review history.
+- Invalid pages name the exact page/property problem without blocking valid pages.
+- A missing or archived Notion page never causes local deletion or history loss.
+- Revoked access and schema mismatches produce clear recovery instructions.
+- Import requires no manual column mapping; reimporting the same file creates no duplicates.
+- Date Added filters by exact date and by range.
+- Recent Mistakes uses individual Question results; Due Review and Mastery operate at Target level.
+- Target review rotates question variations.
+- Production accepts configured alternatives and permits manual override.
+- Recognition presents one primary Chinese sense.
+- Choice needs no Hint and grades via `Correct Option`.
+- Each question links to at most one primary Note and one Related Note.
+- Browse mode hides answers until requested.
+- Incorrect and Almost questions reappear later in the same session.

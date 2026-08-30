@@ -12,9 +12,9 @@ export function PageHero({
 }) {
   return (
     <div className="mb-8 space-y-4">
-      <p className="text-sm font-medium uppercase tracking-[0.2em] text-emerald-400">{eyebrow}</p>
+      <p className="text-sm font-medium uppercase tracking-[0.2em] text-ice-400">{eyebrow}</p>
       <h1 className="text-4xl font-bold tracking-tight text-white sm:text-5xl">{title}</h1>
-      <p className="max-w-2xl text-base text-slate-300 sm:text-lg">{description}</p>
+      <p className="max-w-2xl text-base text-gunmetal-300 sm:text-lg">{description}</p>
     </div>
   );
 }
@@ -29,9 +29,9 @@ export function Card({
   children?: ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg shadow-slate-950/20">
+    <div className="rounded-2xl border border-gunmetal-800 bg-gunmetal-900/70 p-5 shadow-lg shadow-gunmetal-950/20">
       <h2 className="text-lg font-semibold text-white">{title}</h2>
-      {description ? <p className="mt-2 text-sm text-slate-300">{description}</p> : null}
+      {description ? <p className="mt-2 text-sm text-gunmetal-300">{description}</p> : null}
       {children ? <div className="mt-4">{children}</div> : null}
     </div>
   );
@@ -40,12 +40,12 @@ export function Card({
 export function ProgressBar({ value, label }: { value: number; label: string }) {
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-xs uppercase tracking-[0.15em] text-slate-400">
+      <div className="flex items-center justify-between text-xs uppercase tracking-[0.15em] text-gunmetal-400">
         <span>{label}</span>
         <span>{Math.round(value)}%</span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-        <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400" style={{ width: `${value}%` }} />
+      <div className="h-2 w-full overflow-hidden rounded-full bg-gunmetal-800">
+        <div className="h-full rounded-full bg-gradient-to-r from-ice-500 to-ice-200" style={{ width: `${value}%` }} />
       </div>
     </div>
   );
@@ -60,10 +60,12 @@ export function FeedbackBanner({
   title: string;
   message: string;
 }) {
+  // Mint and flare rather than the ice accent: Correct and Incorrect have to stay
+  // distinguishable from each other and from ordinary interactive elements.
   const toneStyles = {
-    success: "border-emerald-500/40 bg-emerald-500/10 text-emerald-100",
-    error: "border-rose-500/40 bg-rose-500/10 text-rose-100",
-    neutral: "border-slate-700 bg-slate-800 text-slate-100",
+    success: "border-mint-400/40 bg-mint-400/10 text-mint-200",
+    error: "border-flare-400/40 bg-flare-400/10 text-flare-200",
+    neutral: "border-gunmetal-700 bg-gunmetal-800 text-gunmetal-100",
   };
 
   return (
@@ -80,9 +82,9 @@ const buttonBaseStyles =
   "inline-flex items-center justify-center rounded-full px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50";
 
 const buttonVariantStyles: Record<ButtonVariant, string> = {
-  primary: "bg-emerald-500 text-slate-950 hover:bg-emerald-400",
-  accent: "bg-cyan-500 text-slate-950 hover:bg-cyan-400",
-  outline: "border border-slate-700 text-white hover:border-slate-500 hover:bg-slate-800",
+  primary: "bg-ice-400 text-gunmetal-950 hover:bg-ice-300",
+  accent: "bg-mint-400 text-gunmetal-950 hover:bg-mint-300",
+  outline: "border border-gunmetal-700 text-white hover:border-gunmetal-500 hover:bg-gunmetal-800",
 };
 
 type ButtonAsLink = { variant?: ButtonVariant; className?: string; href: string } & Omit<
@@ -107,7 +109,7 @@ export function Button({ variant = "primary", className, ...props }: ButtonAsLin
 }
 
 const inputStyles =
-  "w-full rounded-xl border border-slate-700 bg-slate-950/80 p-3 text-sm text-white outline-none placeholder:text-slate-500 disabled:opacity-60";
+  "w-full rounded-xl border border-gunmetal-700 bg-gunmetal-950/80 p-3 text-sm text-white outline-none placeholder:text-gunmetal-500 disabled:opacity-60";
 
 type InputAsTextarea = { label?: string; multiline: true; className?: string } & Omit<
   ComponentPropsWithoutRef<"textarea">,
@@ -123,7 +125,7 @@ export function Input({ label, multiline, className, ...props }: InputAsTextarea
 
   return (
     <label className="block space-y-2">
-      {label ? <span className="block text-xs uppercase tracking-[0.2em] text-slate-400">{label}</span> : null}
+      {label ? <span className="block text-xs uppercase tracking-[0.2em] text-gunmetal-400">{label}</span> : null}
       {multiline ? (
         <textarea className={classes} {...(props as ComponentPropsWithoutRef<"textarea">)} />
       ) : (
