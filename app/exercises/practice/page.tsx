@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Button, Card, PageHero } from "@/components/site-shell";
 import { getQueue, MODE_LABELS, PRACTICE_MODES, type PracticeMode } from "@/lib/queue";
+import { parseFilters } from "@/lib/filters";
+import { FilterSummary } from "@/components/filter-bar";
 import { PracticeSession } from "./practice-session";
 
 export const dynamic = "force-dynamic";
@@ -8,14 +10,17 @@ export const dynamic = "force-dynamic";
 export default async function PracticePage({
   searchParams,
 }: {
-  searchParams: Promise<{ mode?: string; option?: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const params = await searchParams;
   const mode = (PRACTICE_MODES as readonly string[]).includes(params.mode ?? "")
     ? (params.mode as PracticeMode)
     : "random";
 
-  const queue = await getQueue(mode, params.option);
+  // The filter set carries through from /exercises in the query string, so a session is
+  // reproducible from its URL and a reload doesn't silently widen the queue (spec §10).
+  const filters = parseFilters(params);
+  const queue = await getQueue(mode, params.option, filters);
   const meta = MODE_LABELS[mode];
 
   if (queue.length === 0) {
@@ -24,8 +29,9 @@ export default async function PracticePage({
         <PageHero eyebrow="Practice" title={meta.title} description={meta.description} />
         <Card
           title="Nothing to practise here"
-          description="Either everything in this mode is up to date, or the bank has no matching questions yet."
+          description="Either everything in this mode is up to date, or nothing matches the current filters."
         >
+          <FilterSummary filters={filters} className="mt-4" />
           <Button href="/exercises" variant="outline" className="mt-4">
             Back to exercises
           </Button>
@@ -46,6 +52,8 @@ export default async function PracticePage({
           End session
         </Link>
       </div>
+
+      <FilterSummary filters={filters} />
 
       <PracticeSession queue={queue} />
     </main>

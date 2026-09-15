@@ -54,7 +54,14 @@ function useSpeechToText(onResult: (transcript: string) => void) {
   };
 }
 
-type Graded = { result: AttemptResult; overridden: boolean };
+type Graded = {
+  result: AttemptResult;
+  overridden: boolean;
+  /** One line of feedback from the semantic grader; empty for locally-graded answers. */
+  reason?: string;
+  /** True when the grader was unreachable and this is the strict exact-match result. */
+  degraded?: boolean;
+};
 
 export function PracticeSession({ queue }: { queue: QueuedQuestion[] }) {
   // The current card is always the head of the queue: a correct answer drops it, and a
@@ -64,6 +71,7 @@ export function PracticeSession({ queue }: { queue: QueuedQuestion[] }) {
   const [choice, setChoice] = useState<string | null>(null);
   const [hintShown, setHintShown] = useState(false);
   const [graded, setGraded] = useState<Graded | null>(null);
+  const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [completed, setCompleted] = useState(0);
   const [tally, setTally] = useState({ CORRECT: 0, ALMOST: 0, INCORRECT: 0 });
@@ -86,14 +94,62 @@ export function PracticeSession({ queue }: { queue: QueuedQuestion[] }) {
     })).filter((option) => Boolean(option.text));
   }, [current]);
 
-  function grade() {
-    if (!current) return;
-    const auto = isChoice
-      ? gradeChoiceAnswer(choice ?? "", current.correctOption)
-      : gradeTypedAnswer(answer, current.answer, current.acceptedAnswers);
+  /**
+   * Spec §2: a Production answer is correct when the meaning survives, the Target is used
+   * properly, and the English is natural — so an exact string match can only ever confirm a
+   * win, never rule one out. An exact match short-circuits (instant, no request); anything
+   * else goes to the semantic grader, which is the only thing able to judge the rest.
+   *
+   * Choice questions never leave the browser: the correct option is already stored.
+   */
+  async function grade() {
+    if (!current || checking) return;
 
-    // A correct answer that needed a hint caps at Almost (spec §4).
-    setGraded({ result: applyHintPenalty(auto, hintShown), overridden: false });
+    if (isChoice) {
+      const auto = gradeChoiceAnswer(choice ?? "", current.correctOption);
+      setGraded({ result: applyHintPenalty(auto, hintShown), overridden: false });
+      return;
+    }
+
+    const exact = gradeTypedAnswer(answer, current.answer, current.acceptedAnswers);
+    if (exact === AttemptResult.CORRECT) {
+      setGraded({ result: applyHintPenalty(exact, hintShown), overridden: false });
+      return;
+    }
+
+    setChecking(true);
+    try {
+      const response = await fetch("/api/grade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ questionId: current.id, given: answer }),
+      });
+      if (!response.ok) throw new Error(`grade failed: ${response.status}`);
+
+      const judged = (await response.json()) as {
+        result: AttemptResult;
+        reason?: string;
+        degraded?: boolean;
+      };
+      setGraded({
+        // The hint penalty is applied to the grader's verdict, not before it — a hint caps
+        // the result at Almost, it doesn't change whether the answer was right (spec §6).
+        result: applyHintPenalty(judged.result, hintShown),
+        overridden: false,
+        reason: judged.reason,
+        degraded: judged.degraded,
+      });
+    } catch {
+      // Grading is never allowed to strand the session. Fall back to the strict local
+      // result and flag it, so the learner knows to check it themselves.
+      setGraded({
+        result: applyHintPenalty(exact, hintShown),
+        overridden: false,
+        degraded: true,
+      });
+    } finally {
+      setChecking(false);
+    }
   }
 
   function override(result: AttemptResult) {
@@ -241,8 +297,8 @@ export function PracticeSession({ queue }: { queue: QueuedQuestion[] }) {
 
         {!graded ? (
           <div className="flex flex-wrap gap-3">
-            <Button onClick={grade} disabled={!canSubmit}>
-              Check answer
+            <Button onClick={grade} disabled={!canSubmit || checking}>
+              {checking ? "Checking..." : "Check answer"}
             </Button>
             {!isChoice && current.type === QuestionType.PRODUCTION && speech.supported ? (
               <Button variant="outline" type="button" onClick={speech.start} disabled={speech.listening}>
@@ -256,11 +312,25 @@ export function PracticeSession({ queue }: { queue: QueuedQuestion[] }) {
               tone={graded.result === AttemptResult.INCORRECT ? "error" : graded.result === AttemptResult.ALMOST ? "neutral" : "success"}
               title={getResultLabel(graded.result)}
               message={
-                graded.result === AttemptResult.CORRECT
+                // The grader's own feedback is the most specific thing available, so it wins.
+                // Otherwise: a miss shows the answer (spec §7), a win says what it earned.
+                graded.reason ||
+                (graded.result === AttemptResult.CORRECT
                   ? "Nice — this Target moves up a stage."
-                  : `Answer: ${current.answer}`
+                  : `Answer: ${current.answer}`)
               }
             />
+
+            {graded.reason && graded.result !== AttemptResult.CORRECT ? (
+              <p className="text-sm text-gunmetal-300">Answer: {current.answer}</p>
+            ) : null}
+
+            {graded.degraded ? (
+              <p className="text-sm text-amber-300">
+                Automatic grading is unavailable, so this was matched word for word. If your
+                answer means the same thing, mark it correct below.
+              </p>
+            ) : null}
 
             {current.explanation ? (
               <p className="text-sm text-gunmetal-300">{current.explanation}</p>
