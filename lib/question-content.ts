@@ -22,10 +22,23 @@ export const SKILL_BY_LABEL: Record<string, Skill> = {
 
 export const CORRECT_OPTIONS = ["A", "B", "C", "D"] as const;
 
-// Stable IDs from the Notion exam bank (e.g. EX-GR-COND-009, GR-COND-WISH-001).
-// The original spec's PAT-0001 / PAT-0001-Q01 shape is still valid; this also accepts
-// the longer hyphenated keys the live bank actually uses.
-const STABLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// Keys are authored by hand in Notion, and the live bank uses several conventions at once:
+// EX-GR-COND-009, lesson1-rec-4, perfect-1-累計結果, apology-1-There is no excuse for. So the
+// rule is only what the app actually depends on — a stable, single-line, non-empty key short
+// enough to index — rather than a house style the bank never followed. (The spec's
+// PAT-0001-Q01 shape still passes; it just isn't required.)
+const ID_MAX_LENGTH = 200;
+
+function invalidIdReason(value: string): string | null {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    // Control characters would break the key as a URL segment and as a table cell.
+    if (code < 32 || code === 127)
+      return "Must be a single line, with no tabs or line breaks.";
+  }
+  if (value.length > ID_MAX_LENGTH) return `Must be ${ID_MAX_LENGTH} characters or fewer.`;
+  return null;
+}
 
 export function splitAcceptedAnswers(raw: string) {
   return raw
@@ -73,22 +86,19 @@ export function validateQuestionContent(input: Record<string, unknown>): {
 
   const id = text("id");
   if (!id) errors.push({ field: "ID", message: "Required." });
-  else if (!STABLE_ID_PATTERN.test(id))
-    errors.push({
-      field: "ID",
-      message: "Use letters, numbers, dots, underscores, or hyphens (for example EX-GR-COND-009).",
-    });
+  else {
+    const reason = invalidIdReason(id);
+    if (reason) errors.push({ field: "ID", message: reason });
+  }
 
   const targetId = text("targetId");
   if (!targetId) errors.push({ field: "Target ID", message: "Required." });
-  else if (!STABLE_ID_PATTERN.test(targetId))
-    errors.push({
-      field: "Target ID",
-      message: "Use letters, numbers, dots, underscores, or hyphens (for example GR-COND-WISH-001).",
-    });
+  else {
+    const reason = invalidIdReason(targetId);
+    if (reason) errors.push({ field: "Target ID", message: reason });
+  }
 
-  if (id && targetId && id === targetId)
-    errors.push({ field: "ID", message: "Must be different from its Target ID." });
+  // ID and Target ID may be identical: a Target with a single question often reuses the key.
 
   const targetLabel = text("targetLabel");
   if (!targetLabel) errors.push({ field: "Target", message: "Required." });

@@ -171,10 +171,15 @@ mapping — no manual column mapping at import.
 
 ### ID rules
 
-Target prefixes: `VOC` Vocabulary · `PHR` Phrase · `PAT` Sentence Pattern · `GRM` Grammar ·
-`SYN` Synonym Set · `CON` Confusable Set.
+IDs are **stable**: editing content must never change one, because every import is keyed on
+them and review history hangs off them.
 
-IDs are **stable**. Editing content must never change an ID.
+Beyond that the app imposes almost nothing, because the live bank never followed a single
+convention — `EX-GR-COND-009`, `lesson1-rec-4`, `perfect-1-累計結果` and
+`apology-1-There is no excuse for` all coexist in it. So `ID` and `Target ID` need only be
+non-empty, single-line, and at most 200 characters; CJK, spaces, and any prefix scheme are
+fine, and a Target with one question may reuse its key as the question's `ID`. The spec's
+original `VOC`/`PHR`/`PAT`/`GRM`/`SYN`/`CON` prefixes are a useful habit, not a rule.
 
 ## App-owned state — never overwritten by an import
 
