@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { applyImportPlan } from "@/lib/apply-import";
+import { parseCsv } from "@/lib/csv-import";
 import { buildImportPlan, type ExistingQuestion } from "@/lib/import-diff";
-import { parseWorkbook, toValidatorInput, WorkbookError } from "@/lib/xlsx-import";
+import { ImportFileError, toValidatorInput, type ParsedTable } from "@/lib/import-table";
+import { parseWorkbook } from "@/lib/xlsx-import";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -20,7 +22,7 @@ export async function POST(request: Request) {
   const mode = String(form?.get("mode") ?? "preview");
 
   if (!(file instanceof File)) {
-    return NextResponse.json({ error: "Choose an .xlsx file to import." }, { status: 400 });
+    return NextResponse.json({ error: "Choose a .csv or .xlsx file to import." }, { status: 400 });
   }
   if (file.size > MAX_BYTES) {
     return NextResponse.json(
@@ -29,12 +31,12 @@ export async function POST(request: Request) {
     );
   }
 
-  let parsed;
+  let parsed: ParsedTable;
   try {
-    parsed = await parseWorkbook(await file.arrayBuffer());
+    parsed = await parseImportFile(file);
   } catch (error) {
     const message =
-      error instanceof WorkbookError ? error.message : "That file couldn't be read.";
+      error instanceof ImportFileError ? error.message : "That file couldn't be read.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 
@@ -43,14 +45,14 @@ export async function POST(request: Request) {
   if (parsed.missingHeaders.length > 0) {
     return NextResponse.json(
       {
-        error: `The sheet is missing required column${parsed.missingHeaders.length > 1 ? "s" : ""}: ${parsed.missingHeaders.join(", ")}. Column names are case-sensitive.`,
+        error: `The file is missing required column${parsed.missingHeaders.length > 1 ? "s" : ""}: ${parsed.missingHeaders.join(", ")}. Column names are case-sensitive.`,
       },
       { status: 400 }
     );
   }
 
   if (parsed.rows.length === 0) {
-    return NextResponse.json({ error: "That sheet has no data rows." }, { status: 400 });
+    return NextResponse.json({ error: "That file has no data rows." }, { status: 400 });
   }
 
   const incoming = parsed.rows.map((row) => ({
@@ -86,4 +88,22 @@ export async function POST(request: Request) {
     totalRows: parsed.rows.length,
     rows: plan.rows,
   });
+}
+
+async function parseImportFile(file: File): Promise<ParsedTable> {
+  const name = file.name.toLowerCase();
+  const buffer = await file.arrayBuffer();
+
+  if (name.endsWith(".csv") || file.type === "text/csv" || file.type === "text/plain") {
+    return parseCsv(buffer, file.name);
+  }
+
+  if (
+    name.endsWith(".xlsx") ||
+    file.type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  ) {
+    return parseWorkbook(buffer);
+  }
+
+  throw new ImportFileError("Choose a .csv or .xlsx file to import.");
 }

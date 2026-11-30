@@ -22,9 +22,10 @@ export const SKILL_BY_LABEL: Record<string, Skill> = {
 
 export const CORRECT_OPTIONS = ["A", "B", "C", "D"] as const;
 
-// Target ID prefixes (spec §9).
-const TARGET_ID_PATTERN = /^(VOC|PHR|PAT|GRM|SYN|CON)-\d{4}$/;
-const QUESTION_ID_PATTERN = /^(VOC|PHR|PAT|GRM|SYN|CON)-\d{4}-Q\d{2}$/;
+// Stable IDs from the Notion exam bank (e.g. EX-GR-COND-009, GR-COND-WISH-001).
+// The original spec's PAT-0001 / PAT-0001-Q01 shape is still valid; this also accepts
+// the longer hyphenated keys the live bank actually uses.
+const STABLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export function splitAcceptedAnswers(raw: string) {
   return raw
@@ -33,7 +34,7 @@ export function splitAcceptedAnswers(raw: string) {
     .filter(Boolean);
 }
 
-/** The content fields owned by Notion/Excel — everything an import is allowed to write. */
+/** The content fields owned by the import file — everything an import is allowed to write. */
 export type QuestionContent = {
   id: string;
   targetId: string;
@@ -60,8 +61,8 @@ export type QuestionContent = {
 export type FieldError = { field: string; message: string };
 
 /**
- * Validates one row's worth of content. Shared by manual entry, Notion sync, and Excel
- * import so all three enforce identical rules (spec §11) and report the same field names.
+ * Validates one row's worth of content. Shared by manual entry and every import
+ * path so all three enforce identical rules (spec §11) and report the same field names.
  */
 export function validateQuestionContent(input: Record<string, unknown>): {
   content?: QuestionContent;
@@ -72,16 +73,22 @@ export function validateQuestionContent(input: Record<string, unknown>): {
 
   const id = text("id");
   if (!id) errors.push({ field: "ID", message: "Required." });
-  else if (!QUESTION_ID_PATTERN.test(id))
-    errors.push({ field: "ID", message: 'Must look like "PAT-0001-Q01".' });
+  else if (!STABLE_ID_PATTERN.test(id))
+    errors.push({
+      field: "ID",
+      message: "Use letters, numbers, dots, underscores, or hyphens (for example EX-GR-COND-009).",
+    });
 
   const targetId = text("targetId");
   if (!targetId) errors.push({ field: "Target ID", message: "Required." });
-  else if (!TARGET_ID_PATTERN.test(targetId))
-    errors.push({ field: "Target ID", message: 'Must look like "PAT-0001".' });
+  else if (!STABLE_ID_PATTERN.test(targetId))
+    errors.push({
+      field: "Target ID",
+      message: "Use letters, numbers, dots, underscores, or hyphens (for example GR-COND-WISH-001).",
+    });
 
-  if (id && targetId && !id.startsWith(`${targetId}-Q`))
-    errors.push({ field: "ID", message: `Must start with "${targetId}-Q" to match its Target.` });
+  if (id && targetId && id === targetId)
+    errors.push({ field: "ID", message: "Must be different from its Target ID." });
 
   const targetLabel = text("targetLabel");
   if (!targetLabel) errors.push({ field: "Target", message: "Required." });
@@ -131,9 +138,12 @@ export function validateQuestionContent(input: Record<string, unknown>): {
   }
 
   const dateRaw = text("dateAdded");
-  const dateAdded = dateRaw ? new Date(dateRaw) : new Date();
-  if (dateRaw && Number.isNaN(dateAdded.getTime()))
-    errors.push({ field: "Date Added", message: "Must be a date like 2026-08-24." });
+  const dateAdded = dateRaw ? parseDateAdded(dateRaw) : startOfUtcDay(new Date());
+  if (dateRaw && !dateAdded)
+    errors.push({
+      field: "Date Added",
+      message: "Must be a date like 2026-08-24 or August 24, 2026.",
+    });
 
   if (errors.length > 0) return { errors };
 
@@ -159,9 +169,31 @@ export function validateQuestionContent(input: Record<string, unknown>): {
       noteUrl: text("noteUrl") || null,
       relatedNoteTitle: text("relatedNoteTitle") || null,
       relatedNoteUrl: text("relatedNoteUrl") || null,
-      dateAdded,
+      dateAdded: dateAdded!,
     },
   };
+}
+
+function startOfUtcDay(date: Date) {
+  return new Date(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+  );
+}
+
+/**
+ * Notion CSV exports Date Added as "August 24, 2026 8:28 PM". Store the calendar day
+ * in UTC so the same file hashes the same way regardless of local timezone offset.
+ */
+function parseDateAdded(raw: string): Date | null {
+  const isoDay = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoDay) {
+    const date = new Date(`${isoDay[1]}T00:00:00.000Z`);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return startOfUtcDay(parsed);
 }
 
 /**

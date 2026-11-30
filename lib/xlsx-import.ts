@@ -1,5 +1,11 @@
 import { unzipSync, strFromU8 } from "fflate";
 import { XMLParser } from "fast-xml-parser";
+import {
+  ImportFileError,
+  missingRequiredHeaders,
+  type ParsedTable,
+  type RawRow,
+} from "@/lib/import-table";
 
 /**
  * A deliberately small .xlsx reader.
@@ -13,32 +19,6 @@ import { XMLParser } from "fast-xml-parser";
  */
 
 export const SHEET_NAME = "Exam Bank";
-
-// Exact, case-sensitive headers from spec §8, so import needs no manual mapping step.
-export const REQUIRED_HEADERS = [
-  "ID",
-  "Target ID",
-  "Date Added",
-  "Type",
-  "Question",
-  "Answer",
-  "Target",
-  "Skill",
-] as const;
-
-export type RawRow = {
-  /** 1-indexed spreadsheet row, so errors can point at a real place in the file. */
-  rowNumber: number;
-  values: Record<string, string>;
-};
-
-export type ParsedWorkbook = {
-  rows: RawRow[];
-  missingHeaders: string[];
-  sheetName: string;
-};
-
-export class WorkbookError extends Error {}
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -121,23 +101,23 @@ function readCell(cell: Record<string, unknown>, sharedStrings: string[]): Sheet
   return { column, value: text, isNumeric: type === "" };
 }
 
-export async function parseWorkbook(buffer: ArrayBuffer): Promise<ParsedWorkbook> {
+export async function parseWorkbook(buffer: ArrayBuffer): Promise<ParsedTable> {
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(new Uint8Array(buffer));
   } catch {
-    throw new WorkbookError("That file couldn't be read as an .xlsx workbook.");
+    throw new ImportFileError("That file couldn't be read as an .xlsx workbook.");
   }
 
   const read = (path: string) => (files[path] ? strFromU8(files[path]) : null);
 
   const workbookXml = read("xl/workbook.xml");
-  if (!workbookXml) throw new WorkbookError("That file isn't a valid .xlsx workbook.");
+  if (!workbookXml) throw new ImportFileError("That file isn't a valid .xlsx workbook.");
 
   // Sheet name -> relationship id, then relationship id -> file path.
   const workbook = parser.parse(workbookXml);
   const sheetEntries = asArray(workbook?.workbook?.sheets?.sheet as Record<string, unknown>[]);
-  if (sheetEntries.length === 0) throw new WorkbookError("The workbook has no sheets.");
+  if (sheetEntries.length === 0) throw new ImportFileError("The workbook has no sheets.");
 
   const relsXml = read("xl/_rels/workbook.xml.rels");
   const relTargets = new Map<string, string>();
@@ -158,7 +138,7 @@ export async function parseWorkbook(buffer: ArrayBuffer): Promise<ParsedWorkbook
   let target = relTargets.get(relId) ?? `worksheets/sheet${sheetEntries.indexOf(chosen) + 1}.xml`;
   target = target.replace(/^\/?xl\//, "").replace(/^\//, "");
   const sheetXml = read(`xl/${target}`);
-  if (!sheetXml) throw new WorkbookError(`Couldn't read the “${sheetName}” sheet.`);
+  if (!sheetXml) throw new ImportFileError(`Couldn't read the “${sheetName}” sheet.`);
 
   const sharedXml = read("xl/sharedStrings.xml");
   const sharedStrings = sharedXml
@@ -188,8 +168,7 @@ export async function parseWorkbook(buffer: ArrayBuffer): Promise<ParsedWorkbook
     }
   }
 
-  const present = new Set(headerByColumn.values());
-  const missingHeaders = REQUIRED_HEADERS.filter((header) => !present.has(header));
+  const missingHeaders = missingRequiredHeaders(headerByColumn.values());
 
   const rows: RawRow[] = [];
   for (const { rowNumber, cells } of dataRows) {
@@ -216,30 +195,4 @@ export async function parseWorkbook(buffer: ArrayBuffer): Promise<ParsedWorkbook
   }
 
   return { rows, missingHeaders, sheetName };
-}
-
-/** Maps spreadsheet headers onto the field names `validateQuestionContent` expects. */
-export function toValidatorInput(values: Record<string, string>) {
-  return {
-    id: values["ID"] ?? "",
-    targetId: values["Target ID"] ?? "",
-    targetLabel: values["Target"] ?? "",
-    skill: values["Skill"] ?? "",
-    type: values["Type"] ?? "",
-    prompt: values["Question"] ?? "",
-    answer: values["Answer"] ?? "",
-    acceptedAnswers: values["Accepted Answers"] ?? "",
-    choiceA: values["Choice A"] ?? "",
-    choiceB: values["Choice B"] ?? "",
-    choiceC: values["Choice C"] ?? "",
-    choiceD: values["Choice D"] ?? "",
-    correctOption: values["Correct Option"] ?? "",
-    hint: values["Hint"] ?? "",
-    explanation: values["Explanation"] ?? "",
-    noteTitle: values["Note Title"] ?? "",
-    noteUrl: values["Note URL"] ?? "",
-    relatedNoteTitle: values["Related Note Title"] ?? "",
-    relatedNoteUrl: values["Related Note URL"] ?? "",
-    dateAdded: values["Date Added"] ?? "",
-  };
 }

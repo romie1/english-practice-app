@@ -110,7 +110,7 @@ export default function AddContentPage() {
       <PageHero
         eyebrow="Add content"
         title="Add one question by hand."
-        description="A manual escape hatch alongside the Notion sync and Excel import — same validation rules, same ID-based rules. Bulk content belongs in Notion."
+        description="A manual escape hatch alongside the CSV and spreadsheet import — same validation rules, same ID-based rules. Bulk content belongs in the exam bank."
       />
 
       <form className="grid gap-6 lg:grid-cols-2" onSubmit={handleSubmit}>
@@ -118,13 +118,13 @@ export default function AddContentPage() {
           <div className="mt-4 space-y-4">
             <Input
               label="Question ID"
-              placeholder="PAT-0001-Q01"
+              placeholder="EX-GR-COND-009"
               value={form.id}
               onChange={(e) => set("id", e.target.value)}
             />
             <Input
               label="Target ID"
-              placeholder="PAT-0001"
+              placeholder="GR-COND-WISH-001"
               value={form.targetId}
               onChange={(e) => set("targetId", e.target.value)}
             />

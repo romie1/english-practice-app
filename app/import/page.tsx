@@ -118,20 +118,20 @@ export default function ImportPage() {
   return (
     <main className="space-y-8">
       <PageHero
-        eyebrow="Excel import"
-        title="Import the exam bank from a spreadsheet."
-        description="Columns are matched by exact header name — no manual mapping. Nothing is written until you review what changes and confirm."
+        eyebrow="Import"
+        title="Import the exam bank from a CSV or spreadsheet."
+        description="Notion CSV exports and .xlsx workbooks both work. Columns are matched by exact header name — no manual mapping. Nothing is written until you review what changes and confirm."
       />
 
       <Card
         title="Choose a file"
-        description="An .xlsx workbook with an “Exam Bank” sheet. Re-importing the same file changes nothing."
+        description="A Notion Exam Bank .csv, or an .xlsx workbook with an “Exam Bank” sheet. Re-importing the same file changes nothing."
       >
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <input
             ref={inputRef}
             type="file"
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             className="block w-full max-w-md text-sm text-gunmetal-300 file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-gunmetal-800 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-gunmetal-700"
             onChange={(event) => {
               setFile(event.target.files?.[0] ?? null);
