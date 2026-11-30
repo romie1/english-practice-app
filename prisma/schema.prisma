@@ -2,8 +2,8 @@
 //
 // Models the "English Learning Exam App" spec v1.1 (see PROJECT_PLAN.md).
 //
-// The central split: content fields are owned by Notion/Excel and are overwritten on every
-// sync, while review state is owned by the app and must survive every sync and re-import
+// The central split: content fields are owned by the exported exam bank and are overwritten
+// on every import, while review state is owned by the app and must survive every re-import
 // (spec §12). They live on the same rows but are never written by the same code path —
 // the importer touches only the content block, the review engine only the state block.
 
@@ -48,8 +48,8 @@ enum TargetStatus {
 // The smallest knowledge point being tested, e.g. "have the potential to + V" (PAT-0001).
 // Scheduling and mastery live here; several Questions may test the same Target.
 model Target {
-  // The `Target ID` from Notion/Excel — a stable, human-authored key like "PAT-0001",
-  // not a generated id, so sync and import can address it directly.
+  // The `Target ID` column from the import file — a stable, human-authored key like
+  // "GR-COND-WISH-001", not a generated id, so an import can address it directly.
   id    String @id
   label String // human-readable `Target` column
   skill Skill
@@ -74,16 +74,16 @@ model Target {
   @@index([status])
 }
 
-// One Notion page / one Excel row / one question variation.
+// One row of the exported exam bank = one question variation.
 model Question {
-  // The `ID` column, e.g. "PAT-0001-Q01". Stable across content edits (spec §9) and the
-  // upsert key for BOTH Notion sync and Excel import (spec §11), which is why it is the
-  // primary key rather than the Notion page UUID — an Excel row has no UUID.
+  // The `ID` column, e.g. "EX-GR-COND-009". Stable across content edits (spec §9) and the
+  // upsert key for every import path (spec §11), which is why it is the primary key rather
+  // than a generated id — re-importing a row must find the same question again.
   id       String @id
   targetId String
   target   Target @relation(fields: [targetId], references: [id], onDelete: Cascade)
 
-  // --- content: owned by Notion/Excel, overwritten on sync ---
+  // --- content: owned by the import file, overwritten on every import ---
   type            QuestionType
   prompt          String // the `Question` column
   answer          String
@@ -102,10 +102,9 @@ model Question {
   dateAdded       DateTime // the `Date Added` column, drives By Date Added mode
 
   // --- provenance ---
-  notionPageId String? @unique // null for Excel-only rows
-  // Hash of the content fields above. Lets a sync classify a row as Unchanged without
+  // Hash of the content fields above. Lets an import classify a row as Unchanged without
   // comparing every column, and without writing when nothing actually changed (spec §10).
-  contentHash  String
+  contentHash String
 
   // --- app-owned review state (spec §12, Question level) ---
   timesShown     Int            @default(0)
@@ -127,7 +126,7 @@ model Question {
 }
 
 // Full history log — the basis for Recent Mistakes, variation rotation, and future stats.
-// Never touched by sync or import.
+// Never touched by an import.
 model Attempt {
   id         String   @id @default(cuid())
   questionId String

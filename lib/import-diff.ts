@@ -8,16 +8,16 @@ import {
 /**
  * Source-agnostic classification of incoming question rows.
  *
- * Deliberately knows nothing about Excel or Notion: it takes already-extracted field maps
+ * Deliberately knows nothing about CSV or .xlsx: it takes already-extracted field maps
  * and the current state of the database, and decides what *would* happen. Nothing here
- * writes. Spec §11 requires Excel import and Notion sync to share validation, mapping and
- * ID-based upsert rules, so both feed this same function and render the same preview.
+ * writes. Spec §11 requires every import path to share validation, mapping and ID-based
+ * upsert rules, so they all feed this same function and render the same preview.
  */
 
 export type RowStatus = "new" | "updated" | "unchanged" | "skipped" | "error";
 
 export type ClassifiedRow = {
-  /** 1-indexed spreadsheet row (or Notion page position) so errors point at a real place. */
+  /** 1-indexed row in the source file, so errors point at a real place. */
   rowNumber: number;
   id: string;
   status: RowStatus;

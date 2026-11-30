@@ -48,7 +48,7 @@ export default async function Home() {
       {isEmpty ? (
         <Card
           title="No questions yet"
-          description="Load the exam bank from Notion, import an .xlsx, or add a single question by hand to get started."
+          description="Import a CSV export of the exam bank, load an .xlsx workbook, or add a single question by hand to get started."
         >
           <Button href="/add" className="mt-4">
             Add a question

@@ -15,8 +15,10 @@ It tests whether the learner can:
 2. recognize one intended meaning of an English item;
 3. choose the most natural word, collocation, or usage in context.
 
-Notion remains the knowledge library and the source of truth for **question content**. The
-app owns **all review history, mastery, and scheduling** and never writes those back.
+Notion remains the knowledge library and the source of truth for **question content**, but
+the app never talks to the Notion API: content arrives as a **CSV export** of the `Exam Bank`
+(or an `.xlsx` workbook). The app owns **all review history, mastery, and scheduling**, and
+an import never touches them.
 
 ## Tech Stack
 
@@ -28,8 +30,9 @@ Unchanged from the original build — all of it still fits:
 - **ORM:** Prisma 7 with the `pg` driver adapter — pooled connection at runtime, direct
   connection for migrations.
 - **Styling:** Tailwind CSS.
-- **Notion:** official `@notionhq/client`.
-- **Excel:** `xlsx` (SheetJS) for `.xlsx` parsing — *new dependency, not yet added.*
+- **Ingestion:** an in-repo CSV reader (`lib/csv-import.ts`, RFC 4180) for Notion
+  "Export as CSV" files, plus `fflate` + `fast-xml-parser` for the `.xlsx` path. No Notion
+  API client: the bank is exported by hand, so the app never holds a Notion token.
 - **Speech input:** Web Speech API (browser-native) for spoken Production answers.
 - **Analytics:** Vercel Analytics.
 - **Hosting:** Vercel.
@@ -50,7 +53,7 @@ for Recent Mistakes and for rotating variations.
 
 ### Question
 
-One Notion page / one Excel row / one row in the `Question` table. Carries the prompt,
+One exported row / one row in the `Question` table. Carries the prompt,
 answer(s), type, hints, and note links.
 
 ### Note
@@ -140,14 +143,14 @@ Filters across modes: Type, Skill, Date Added, Target, Mastery status.
 
 ## Shared question schema
 
-One Notion page or one Excel row = one Question. Column names are **fixed and case-sensitive**
-for automatic mapping — no manual column mapping at import.
+One exported row = one Question. Column names are **fixed and case-sensitive** for automatic
+mapping — no manual column mapping at import.
 
 | Column | Required | Type / allowed values |
 |---|---:|---|
-| ID | Yes | Text, unique — e.g. `PAT-0001-Q01` |
-| Target ID | Yes | Text — e.g. `PAT-0001` |
-| Date Added | Yes | Date `yyyy-mm-dd` (Notion: `Created time`) |
+| ID | Yes | Text, unique — e.g. `EX-GR-COND-009` |
+| Target ID | Yes | Text — e.g. `GR-COND-WISH-001` |
+| Date Added | Yes | `yyyy-mm-dd`, or Notion's export format (`August 24, 2026 8:28 PM`) |
 | Type | Yes | Production / Recognition / Choice |
 | Question | Yes | Text (newlines supported) |
 | Choice A | Choice only | Text |
@@ -173,7 +176,7 @@ Target prefixes: `VOC` Vocabulary · `PHR` Phrase · `PAT` Sentence Pattern · `
 
 IDs are **stable**. Editing content must never change an ID.
 
-## App-owned state — never overwritten by sync or import
+## App-owned state — never overwritten by an import
 
 **Question level:** times shown · Correct/Almost/Incorrect counts · last reviewed ·
 last result · hint-used count · mistake history.
@@ -182,61 +185,58 @@ last result · hint-used count · mistake history.
 status (New/Learning/Review/Mastered) · distinct variations answered correctly ·
 cumulative history.
 
-These are internal fields. They appear in neither the Excel schema nor the Notion database,
-and must survive every sync and re-import.
+These are internal fields. They appear in no import column, and must survive every
+re-import.
 
-## Notion synchronization (MVP requirement)
+## CSV import (the ingestion path)
 
-**One-way: Notion `Exam Bank` → App.** The app must never create, edit, archive, restore, or
-delete Notion pages, and never writes review data back.
+**One-way: exported `Exam Bank` file → App.** Content is authored in Notion and exported by
+hand ("Export as CSV", or an `.xlsx` workbook); the app reads that file and nothing else. It
+holds no Notion credentials, makes no outbound calls, and can never alter the source bank.
 
-The flow is **stage → validate → preview → confirm → apply**. Nothing is written until the
+The flow is **parse → validate → preview → confirm → apply**. Nothing is written until the
 user confirms:
 
-1. User connects the Notion integration, scoped to the `Exam Bank` database only.
-2. A visible **Sync from Notion** action in the app.
-3. Retrieve *all* pages via paginated requests and **stage** them.
-4. Validate the complete staged dataset.
-5. Preview counts: **New · Updated · Unchanged · Skipped · Error**.
+1. Export the `Exam Bank` from Notion as CSV (`.xlsx` works the same way).
+2. Choose the file on the Import page.
+3. Parse the whole file and auto-map columns by exact header name.
+4. Validate every row before anything is written. A missing required *column* is reported
+   once as a schema problem rather than once per row.
+5. Preview counts: **New · Updated · Unchanged · Skipped · Error**, each tile filtering the
+   row table beneath it.
 6. User confirms.
-7. Apply valid changes; report page/property-level errors for the rest.
+7. Apply valid rows; report row- and field-level errors for the rest.
 
-Automatic sync at launch may be offered later, but the manual action stays.
+The apply step re-parses and re-diffs the file server-side rather than trusting a plan posted
+back by the browser, so the write is always based on the current database and on rows that
+were actually validated.
+
+### File format notes
+
+The CSV reader follows RFC 4180 and handles what Notion's export actually produces: a UTF-8
+BOM, quoted fields containing commas and newlines, `""` escapes, and `Date Added` written as
+`August 24, 2026 8:28 PM` (stored as that calendar day in UTC, so the same file hashes
+identically regardless of the local timezone). `Accepted Answers` splits on ` || `.
 
 ### Upsert rules
 
-Keyed on the stable **`ID` property** (not the Notion page UUID — that's what lets Notion sync
-and Excel import share one validator and one upsert path):
+Keyed on the stable **`ID` column**, which is what lets the CSV and `.xlsx` paths share one
+validator and one upsert path:
 
 - new ID → create;
 - existing ID, changed content → update **content only**;
-- existing ID, identical content → Unchanged, skip;
-- blank / duplicate / invalid ID → skip, report the exact page and field.
+- existing ID, identical content → Unchanged, skip (no write at all);
+- blank / duplicate / invalid ID → skip, naming the exact row and field.
 
-Sync must never overwrite Question- or Target-level review state.
+An import must never overwrite Question- or Target-level review state.
 
 ### Deletion safety
 
-Absence from a sync result **never** deletes locally. Archiving or deleting a Notion page
-never erases local review history. Explicit deactivation is out of MVP scope.
+Absence from an imported file **never** deletes locally: an import is an upsert, not a
+mirror. Deleting a row in Notion never erases local review history. Explicit deactivation is
+out of MVP scope.
 
-### Security
-
-Official Notion API, dedicated integration authorized only for `Exam Bank`. The integration
-secret never enters the Excel file, the repository, logs, or client-visible output. Provide a
-way to disconnect or replace the connection. Clear errors on revoked access, missing database,
-or missing/incompatible properties.
-
-## Excel import (backup / bulk path)
-
-Same validation, mapping, and ID-based upsert rules as Notion sync:
-
-1. Select `.xlsx` → 2. auto-map by exact header name → 3. validate whole file →
-4. preview New / Updated / Duplicate-Unchanged / Skipped / Error →
-5. confirm → 6. report result with row-level errors.
-
-Reimporting the same file creates no duplicates. Updating a row by ID preserves all history.
-*Recommended (Phase 2): Undo Last Import.*
+*Recommended (Phase 4): Undo Last Import.*
 
 ## Open decisions
 
@@ -255,16 +255,21 @@ Two things must be settled before implementation, both flagged by the spec itsel
 
 **Kept as-is:** Next.js + Tailwind + TypeScript scaffold · Supabase + Prisma setup and
 connection strategy · the design system (`components/site-shell.tsx` — Button, Card, Input,
-FeedbackBanner, ProgressBar) · Inter typography · Notion client auth, pagination, and the
-data-sources API handling in `scripts/import-notion.ts` · Web Speech API input · Vercel
+FeedbackBanner, ProgressBar) · Inter typography · Web Speech API input · Vercel
 Analytics · the AI grading call in `lib/grade-translation.ts` (redirected at Production
 answers in Phase 2).
 
 **Replaced:** `Sentence` / `VocabWord` models → `Target` / `Question` + two levels of review
 state · `lib/review.ts` Leitner boxes → the fixed 1/3/7/14/30/60 ladder with Almost handling
 and explicit mastery criteria · `Attempt.correct: Boolean` → three-value result ·
-the two fixed exercise pages → six practice modes · the CLI import script → an in-app staged
-sync with a preview gate.
+the two fixed exercise pages → six practice modes · the CLI Notion import script → an in-app
+file import with a preview gate.
+
+**Removed:** the Notion API integration. `lib/notion.ts`, the `@notionhq/client`
+dependency, the `NOTION_TOKEN` / `NOTION_DATABASE_ID` variables, and the
+`Question.notionPageId` column are all gone. Content is exported from Notion by hand and
+imported as a file, which removes the token, the connection-management UI, and every failure
+mode that came with them (revoked access, data-source resolution, pagination, rate limits).
 
 **Deferred:** Supabase Auth. The login gate is currently disabled (`proxy.ts`) because
 magic-link sign-in isn't working end-to-end; the spec describes a single-learner tool and
@@ -279,16 +284,16 @@ never mentions auth, so this stays parked until the core rebuild lands.
 2. Rewrite `lib/review.ts` against the fixed interval ladder, Almost semantics, and the
    three-part mastery rule. Pure functions, unit-testable.
 3. Shared validation + mapping module for the 19-column schema — one implementation used by
-   **both** Notion sync and Excel import (spec §11 requires this).
+   every import path and by manual entry (spec §11 requires this).
 4. Shared ID-based upsert + differ that classifies every incoming row as
    New / Updated / Unchanged / Skipped / Error without writing anything.
 
 **Phase 2 — ingestion**
 
-5. Notion sync: staged fetch → validate → preview UI → confirm → apply, with per-page/property
-   errors and the Target ID change flag.
-6. Excel import: upload → same validator → same preview → confirm → apply, with row-level errors.
-7. Connection management: connect / disconnect / replace, with clear failure messages.
+5. CSV import: parse → same validator → preview UI → confirm → apply, with row- and
+   field-level errors and the Target ID change flag.
+6. `.xlsx` import: the same path, behind the same preview gate.
+7. Manual single-question entry as an escape hatch, on the same validation rules.
 
 **Phase 3 — practice**
 
@@ -297,25 +302,24 @@ never mentions auth, so this stays parked until the core rebuild lands.
 10. Session engine: variation rotation, requeue-after-3, session summary.
 11. Practice modes: Due Review, Recent Mistakes, By Date Added, Random, By Target,
     Browse/Self-test — plus the shared filter set.
-12. Notion note links surfaced on every question.
+12. Note links surfaced on every question.
 
 **Phase 4 — later**
 
-13. Undo Last Import · optional background sync · semantic Production grading ·
+13. Undo Last Import · unit tests for `lib/review.ts` and `lib/import-diff.ts` ·
     explicit question deactivation · re-enable auth if it's ever wanted.
 
 ## Acceptance criteria
 
 From spec §13, verbatim in intent:
 
-- Connect the designated Notion `Exam Bank` and trigger sync manually.
-- Sync is one-way and never modifies Notion.
+- Import an exported `Exam Bank` file manually; the app never writes to Notion.
 - Preview shows New / Updated / Unchanged / Skipped / Error before any mutation.
-- Re-syncing unchanged content creates no duplicates.
+- Re-importing unchanged content creates no duplicates and writes nothing.
 - Updating content under the same ID preserves all review history.
-- Invalid pages name the exact page/property problem without blocking valid pages.
-- A missing or archived Notion page never causes local deletion or history loss.
-- Revoked access and schema mismatches produce clear recovery instructions.
+- Invalid rows name the exact row and field without blocking valid rows.
+- A row deleted from the source file never causes local deletion or history loss.
+- A missing required column is reported as one schema error, not one error per row.
 - Import requires no manual column mapping; reimporting the same file creates no duplicates.
 - Date Added filters by exact date and by range.
 - Recent Mistakes uses individual Question results; Due Review and Mastery operate at Target level.

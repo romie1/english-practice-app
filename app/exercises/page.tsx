@@ -104,7 +104,7 @@ export default async function ExercisesPage({
       {days.length > 0 ? (
         <Card
           title="By date added"
-          description="Practise a single day's intake — useful straight after a sync or an import."
+          description="Practise a single day's intake — useful straight after an import."
         >
           <div className="mt-4 flex flex-wrap gap-2">
             {days.map((day) => (
