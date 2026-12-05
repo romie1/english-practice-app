@@ -276,6 +276,11 @@ dependency, the `NOTION_TOKEN` / `NOTION_DATABASE_ID` variables, and the
 imported as a file, which removes the token, the connection-management UI, and every failure
 mode that came with them (revoked access, data-source resolution, pagination, rate limits).
 
+**Interim access control:** a single shared password in front of the whole app
+(`lib/app-password.ts`, `/unlock`), enabled by setting `APP_PASSWORD`. It keeps strangers
+off a deployment whose sign-in gate is disabled; it is not accounts, and everyone who gets
+in shares one review history. Milestone 13 replaces it.
+
 **Deferred:** Supabase Auth. The login gate is currently disabled (`proxy.ts`) because
 magic-link sign-in isn't working end-to-end; the spec describes a single-learner tool and
 never mentions auth, so this stays parked until the core rebuild lands.
@@ -309,10 +314,23 @@ never mentions auth, so this stays parked until the core rebuild lands.
     Browse/Self-test — plus the shared filter set.
 12. Note links surfaced on every question.
 
-**Phase 4 — later**
+**Phase 4 — next milestones**
 
-13. Undo Last Import · unit tests for `lib/review.ts` and `lib/import-diff.ts` ·
-    explicit question deactivation · re-enable auth if it's ever wanted.
+13. **Per-user review state.** Today review state is columns on the `Target` and `Question`
+    rows, and `Attempt` has no user, so everyone who opens the deployment shares one
+    ladder: one learner's Correct advances another's interval. Needed before the app is
+    shared with more than one person — a `User` model, review state moved into per-user
+    `TargetState` / `QuestionState` rows (as this plan's Phase 1 originally had it, before
+    the rebuild collapsed them onto the content rows), `userId` on `Attempt`, every
+    practice-mode query filtered by user, and real sign-in in place of the shared password.
+    Existing history is assigned to its owner in the migration, so nothing is lost.
+14. **Turn the semantic grader on.** `lib/ai-grade.ts` already grades meaning rather than
+    wording and the route already falls back cleanly, but it needs `ANTHROPIC_API_KEY` and
+    credits on the account; until then every freely-worded correct answer needs a manual
+    confirm. Roughly a third of a cent per graded miss on `claude-opus-5`, far less on a
+    smaller model — worth comparing verdicts on the same answers before choosing.
+15. Undo Last Import · unit tests for `lib/review.ts` and `lib/import-diff.ts` ·
+    explicit question deactivation.
 
 ## Acceptance criteria
 
