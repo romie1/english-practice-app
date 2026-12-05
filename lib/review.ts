@@ -107,6 +107,7 @@ export function nextTargetState(
 
 // --- Production grading (spec §4) -------------------------------------------------------
 
+// Expansions with exactly one reading, applied during normalization.
 const CONTRACTIONS: Array<[RegExp, string]> = [
   [/\bcan't\b/g, "cannot"],
   [/\bwon't\b/g, "will not"],
@@ -115,17 +116,25 @@ const CONTRACTIONS: Array<[RegExp, string]> = [
   [/\b(\w+)'re\b/g, "$1 are"],
   [/\b(\w+)'ve\b/g, "$1 have"],
   [/\b(\w+)'ll\b/g, "$1 will"],
-  [/\b(\w+)'d\b/g, "$1 would"],
-  [/\b(it|that|there|he|she|what|who)'s\b/g, "$1 is"],
 ];
+
+// Expansions with more than one reading. "I'd gone" is "I had gone"; "I'd go" is "I would
+// go" — and picking one silently fails every answer that meant the other, which is what
+// collapsing `'d` to "would" used to do. Both readings become candidate forms instead.
+const AMBIGUOUS_CONTRACTIONS: Array<[RegExp, string[]]> = [
+  [/\b(\w+)'d\b/g, ["$1 would", "$1 had"]],
+  [/\b(it|that|there|he|she|what|who)'s\b/g, ["$1 is", "$1 has"]],
+];
+
+const ARTICLES = new Set(["a", "an", "the"]);
 
 /**
  * Normalize before comparison: capitalization, surrounding punctuation, repeated spaces,
- * and common contraction variants (spec §4). Deliberately does NOT strip interior
- * punctuation that carries meaning.
+ * dash variants, and unambiguous contractions (spec §4). Deliberately does NOT strip
+ * interior punctuation that carries meaning.
  */
 export function normalizeAnswer(input: string) {
-  let text = input.toLowerCase().replace(/[‘’]/g, "'").trim();
+  let text = input.toLowerCase().replace(/[‘’]/g, "'").replace(/[–—]/g, "-").trim();
   for (const [pattern, replacement] of CONTRACTIONS) {
     text = text.replace(pattern, replacement);
   }
@@ -135,27 +144,159 @@ export function normalizeAnswer(input: string) {
     .trim();
 }
 
-/** Every accepted form of a Production/Recognition answer: the canonical one plus alternates. */
-export function acceptedForms(answer: string, acceptedAnswers: string[]) {
-  return [answer, ...acceptedAnswers].map(normalizeAnswer).filter(Boolean);
+/** Every reading of one normalized string, once ambiguous contractions are expanded. */
+function readingsOf(normalized: string) {
+  let forms = [normalized];
+  for (const [pattern, replacements] of AMBIGUOUS_CONTRACTIONS) {
+    const next = new Set<string>();
+    for (const form of forms) {
+      // `replace` is used for the match test too: `test` on a /g regex carries lastIndex
+      // between calls and would skip matches on every other form.
+      const expansions = replacements.map((replacement) => form.replace(pattern, replacement));
+      if (expansions.every((expansion) => expansion === form)) {
+        next.add(form);
+        continue;
+      }
+      for (const expansion of expansions) next.add(expansion);
+    }
+    forms = [...next];
+  }
+  return forms;
 }
 
+/** Every accepted form of a Production/Recognition answer: the canonical one plus alternates. */
+export function acceptedForms(answer: string, acceptedAnswers: string[]) {
+  const forms = new Set<string>();
+  for (const candidate of [answer, ...acceptedAnswers]) {
+    const normalized = normalizeAnswer(candidate);
+    if (!normalized) continue;
+    for (const reading of readingsOf(normalized)) forms.add(reading);
+  }
+  return [...forms];
+}
+
+function hasHanCharacter(text: string) {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0x3400 && code <= 0x9fff) return true;
+    if (code >= 0xf900 && code <= 0xfaff) return true;
+  }
+  return false;
+}
+
+/** Chinese answers carry no spaces and their punctuation is decorative, so both go. */
+function normalizeHan(text: string) {
+  return text
+    .replace(/[。，、；：！？「」『』（）〈〉《》【】…·～\s"'.,;:!?()[\]]/g, "")
+    .toLowerCase();
+}
+
+/** Levenshtein distance, abandoned early once it cannot come in under `limit`. */
+function editDistance(a: string, b: string, limit: number) {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    let rowBest = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const value = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
+      current.push(value);
+      if (value < rowBest) rowBest = value;
+    }
+    if (rowBest > limit) return limit + 1;
+    previous = current;
+  }
+
+  return previous[b.length];
+}
+
+/** One slip in a short answer, up to three in a long sentence. */
+function slipAllowance(length: number) {
+  if (length < 10) return 1;
+  if (length < 25) return 2;
+  return 3;
+}
+
+function contentWords(normalized: string) {
+  return normalized
+    .replace(/[.,;:!?"'()[\]]/g, "")
+    .split(" ")
+    .filter((word) => word && !ARTICLES.has(word));
+}
+
+export type TypedGrade = {
+  result: AttemptResult;
+  /** Why it landed short of Correct, for the UI to show. Null when there is nothing to add. */
+  note: string | null;
+};
+
 /**
- * Deterministic grading for typed answers. Exact normalized match only — anything looser
- * (substring, fuzzy) silently accepts answers that drop the Target, which spec §4 forbids.
- * A near miss is expected to be resolved by the learner's manual override, or later by the
- * Phase 2 semantic grader.
+ * Deterministic grading for typed answers, with no model involved.
+ *
+ * **Correct stays exact** against an accepted form (spec §4): a looser rule would hand out
+ * Correct to answers that dropped the Target, advance the Target a stage, and count toward
+ * mastery. Everything below exact resolves to **Almost**, which is safe to be generous with
+ * — Almost holds the stage rather than advancing it (see `nextTargetState`), so a wrong
+ * guess here costs nothing but a day, where scoring the same answer Incorrect would reset a
+ * 30-day Target to the bottom of the ladder.
+ *
+ * What it cannot judge is whether a freely-worded answer means the same thing; that needs
+ * the semantic grader, or the learner's override, which always wins.
  */
 export function gradeTypedAnswer(
   given: string,
   answer: string,
   acceptedAnswers: string[]
-): AttemptResult {
+): TypedGrade {
+  const forms = acceptedForms(answer, acceptedAnswers);
+
+  // Recognition answers are Chinese. Judge them per character, never by edit distance:
+  // one character is a whole morpheme, so a single substitution is a different meaning.
+  if (hasHanCharacter(answer)) {
+    const normalized = normalizeHan(given);
+    if (!normalized) return { result: AttemptResult.INCORRECT, note: null };
+
+    const hanForms = forms.map(normalizeHan).filter(Boolean);
+    if (hanForms.includes(normalized)) return { result: AttemptResult.CORRECT, note: null };
+
+    if (hanForms.some((form) => form.includes(normalized) || normalized.includes(form))) {
+      return {
+        result: AttemptResult.ALMOST,
+        note: "Part of the meaning — compare it with the full answer.",
+      };
+    }
+
+    return { result: AttemptResult.INCORRECT, note: null };
+  }
+
   const normalized = normalizeAnswer(given);
-  if (!normalized) return AttemptResult.INCORRECT;
-  return acceptedForms(answer, acceptedAnswers).includes(normalized)
-    ? AttemptResult.CORRECT
-    : AttemptResult.INCORRECT;
+  if (!normalized) return { result: AttemptResult.INCORRECT, note: null };
+  const readings = readingsOf(normalized);
+
+  if (readings.some((reading) => forms.includes(reading))) {
+    return { result: AttemptResult.CORRECT, note: null };
+  }
+
+  // Article- and punctuation-only differences, reported as themselves rather than as
+  // spelling, since that is what the learner needs to look at.
+  const givenWords = readings.map((reading) => contentWords(reading).join(" "));
+  if (forms.some((form) => givenWords.includes(contentWords(form).join(" ")))) {
+    return {
+      result: AttemptResult.ALMOST,
+      note: "Only the articles or punctuation differ.",
+    };
+  }
+
+  for (const form of forms) {
+    const limit = slipAllowance(form.length);
+    if (readings.some((reading) => editDistance(reading, form, limit) <= limit)) {
+      return { result: AttemptResult.ALMOST, note: "A spelling slip — otherwise this matched." };
+    }
+  }
+
+  return { result: AttemptResult.INCORRECT, note: null };
 }
 
 /** Choice questions grade purely on the stored Correct Option (spec §13). */

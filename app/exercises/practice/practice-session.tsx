@@ -111,9 +111,9 @@ export function PracticeSession({ queue }: { queue: QueuedQuestion[] }) {
       return;
     }
 
-    const exact = gradeTypedAnswer(answer, current.answer, current.acceptedAnswers);
-    if (exact === AttemptResult.CORRECT) {
-      setGraded({ result: applyHintPenalty(exact, hintShown), overridden: false });
+    const local = gradeTypedAnswer(answer, current.answer, current.acceptedAnswers);
+    if (local.result === AttemptResult.CORRECT) {
+      setGraded({ result: applyHintPenalty(local.result, hintShown), overridden: false });
       return;
     }
 
@@ -140,11 +140,12 @@ export function PracticeSession({ queue }: { queue: QueuedQuestion[] }) {
         degraded: judged.degraded,
       });
     } catch {
-      // Grading is never allowed to strand the session. Fall back to the strict local
-      // result and flag it, so the learner knows to check it themselves.
+      // Grading is never allowed to strand the session. Fall back to the local result and
+      // flag it, so the learner confirms it themselves.
       setGraded({
-        result: applyHintPenalty(exact, hintShown),
+        result: applyHintPenalty(local.result, hintShown),
         overridden: false,
+        reason: local.note ?? undefined,
         degraded: true,
       });
     } finally {
@@ -312,24 +313,44 @@ export function PracticeSession({ queue }: { queue: QueuedQuestion[] }) {
               tone={graded.result === AttemptResult.INCORRECT ? "error" : graded.result === AttemptResult.ALMOST ? "neutral" : "success"}
               title={getResultLabel(graded.result)}
               message={
-                // The grader's own feedback is the most specific thing available, so it wins.
-                // Otherwise: a miss shows the answer (spec §7), a win says what it earned.
+                // Whichever grader ran, its own note is the most specific thing available,
+                // so it wins. Otherwise: a win says what it earned, and a miss shows the
+                // answer (spec §7) unless the self-check block below already does.
                 graded.reason ||
                 (graded.result === AttemptResult.CORRECT
                   ? "Nice — this Target moves up a stage."
-                  : `Answer: ${current.answer}`)
+                  : graded.degraded
+                    ? "Compare it with the model answer below."
+                    : `Answer: ${current.answer}`)
               }
             />
 
-            {graded.reason && graded.result !== AttemptResult.CORRECT ? (
+            {graded.reason && graded.result !== AttemptResult.CORRECT && !graded.degraded ? (
               <p className="text-sm text-gunmetal-300">Answer: {current.answer}</p>
             ) : null}
 
             {graded.degraded ? (
-              <p className="text-sm text-amber-300">
-                Automatic grading is unavailable, so this was matched word for word. If your
-                answer means the same thing, mark it correct below.
-              </p>
+              // Self-testing is a supported way to run this app, not a failure state: the
+              // local grader cannot judge free wording, so it hands that one judgement to
+              // the learner and shows both answers side by side to make it quick.
+              <div className="rounded-2xl border border-gunmetal-700 bg-gunmetal-900/60 p-4">
+                <p className="text-xs uppercase tracking-[0.2em] text-gunmetal-500">
+                  Check it yourself
+                </p>
+                <dl className="mt-3 space-y-2 text-sm">
+                  <div className="flex gap-3">
+                    <dt className="w-24 shrink-0 text-gunmetal-500">You wrote</dt>
+                    <dd className="text-gunmetal-200">{answer.trim() || "—"}</dd>
+                  </div>
+                  <div className="flex gap-3">
+                    <dt className="w-24 shrink-0 text-gunmetal-500">Model answer</dt>
+                    <dd className="text-white">{current.answer}</dd>
+                  </div>
+                </dl>
+                <p className="mt-3 text-sm text-gunmetal-400">
+                  Graded on wording alone — if yours means the same thing, mark it correct.
+                </p>
+              </div>
             ) : null}
 
             {current.explanation ? (
@@ -343,7 +364,9 @@ export function PracticeSession({ queue }: { queue: QueuedQuestion[] }) {
             ) : null}
 
             <div>
-              <p className="text-xs uppercase tracking-[0.2em] text-gunmetal-500">Grade it yourself</p>
+              <p className="text-xs uppercase tracking-[0.2em] text-gunmetal-500">
+                {graded.degraded ? "Confirm or change it" : "Grade it yourself"}
+              </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {(
                   [AttemptResult.CORRECT, AttemptResult.ALMOST, AttemptResult.INCORRECT] as const

@@ -51,12 +51,16 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ ...grade, degraded: false });
   } catch (error) {
-    if (!(error instanceof GraderUnavailableError)) {
-      console.error("AI grading failed, falling back to exact match", error);
+    if (error instanceof GraderUnavailableError) {
+      // Logged once per call rather than swallowed: an empty ANTHROPIC_API_KEY used to look
+      // exactly like a working grader from the server's side.
+      console.warn("Semantic grading is off (no Anthropic credentials) — grading locally.");
+    } else {
+      console.error("AI grading failed, falling back to local grading", error);
     }
     return NextResponse.json({
-      result: fallback,
-      reason: "",
+      result: fallback.result,
+      reason: fallback.note ?? "",
       degraded: true,
     });
   }
