@@ -54,7 +54,9 @@ Imports are keyed on the `ID` column, so they are idempotent and safe to repeat:
 - re-importing an unchanged file writes nothing;
 - editing content under the same `ID` updates the content and keeps all review history;
 - a row missing from the file is never deleted locally — an import is an upsert, not a mirror;
-- a blank, duplicate, or malformed `ID` is skipped and reported.
+- a blank, duplicate, or malformed `ID` is skipped and reported;
+- the same question entered twice under different `ID`s is skipped once, keeping the newer,
+  fuller copy, so it doesn't become two separate things to revise.
 
 `Add question` is a manual escape hatch for one-off entries, on the same validation rules.
 

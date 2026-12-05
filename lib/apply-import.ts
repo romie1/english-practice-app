@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { hashQuestionContent, type QuestionContent } from "@/lib/question-content";
-import type { ClassifiedRow } from "@/lib/import-diff";
+import { resolveTargets, type ClassifiedRow } from "@/lib/import-diff";
 
 /**
  * Writes the rows an ImportPlan classified as New or Updated.
@@ -46,6 +46,19 @@ export async function applyImportPlan(rows: ClassifiedRow[]): Promise<ApplyResul
 
   if (writable.length === 0) return { created: 0, updated: 0 };
 
+  // A Target's label and skill are resolved from every row in the file that mentions it, not
+  // just the rows being written. Otherwise a Target whose rows disagree would be named by
+  // whichever of them happened to need writing, so the same file could rename it on one
+  // import and rename it back on the next. Unchanged rows get a say; skipped ones do not.
+  const resolved = resolveTargets(
+    rows
+      .filter(
+        (row): row is ClassifiedRow & { content: QuestionContent } =>
+          Boolean(row.content) && row.status !== "skipped" && row.status !== "error"
+      )
+      .map((row) => row.content)
+  );
+
   // One transaction so a failure part-way leaves nothing half-imported.
   //
   // Prisma's default interactive-transaction budget is 5s, which a real import blows through:
@@ -57,15 +70,11 @@ export async function applyImportPlan(rows: ClassifiedRow[]): Promise<ApplyResul
   return prisma.$transaction(async (tx) => {
     // Targets first — questions reference them. Deduplicated so a file with several
     // variations of one Target issues a single upsert per Target.
-    const targets = new Map<string, { label: string; skill: QuestionContent["skill"] }>();
-    for (const row of writable) {
-      targets.set(row.content.targetId, {
-        label: row.content.targetLabel,
-        skill: row.content.skill,
-      });
-    }
+    const targetIds = new Set(writable.map((row) => row.content.targetId));
 
-    for (const [id, target] of targets) {
+    for (const id of targetIds) {
+      const target = resolved.get(id);
+      if (!target) continue;
       await tx.target.upsert({
         where: { id },
         // Content only: an existing Target keeps its stage, streak, status and due date.

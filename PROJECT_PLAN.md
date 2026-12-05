@@ -231,7 +231,24 @@ validator and one upsert path:
 - new ID → create;
 - existing ID, changed content → update **content only**;
 - existing ID, identical content → Unchanged, skip (no write at all);
-- blank / duplicate / invalid ID → skip, naming the exact row and field.
+- blank / duplicate / invalid ID → skip, naming the exact row and field;
+- the **same question under a second ID** → skip, naming the row kept instead.
+
+The last rule matches on content, not on ID: same `Type`, same `Question`, same `Answer`
+after normalising whitespace and case. Without it, one sentence entered twice under two
+conventions becomes two Targets with two schedules, and gets drilled twice forever. The copy
+kept is the later `Date Added`, then the one with more fields filled, then the lower ID —
+decided from the file alone, so the preview never changes its mind between runs. A skipped
+duplicate already in the database is reported but **not** deleted; an import only ever
+declines to write (see Deletion safety).
+
+### Target label resolution
+
+Several rows share one `Target ID`, and nothing stops them disagreeing about the `Target`
+label. The stored label is the one most rows give; ties go to the earliest `Date Added`, then
+alphabetically. Every row referencing the Target has a say, including Unchanged ones, so the
+name cannot depend on which rows an import happened to write. The preview flags the
+disagreement either way, because only the source file can really settle it.
 
 An import must never overwrite Question- or Target-level review state.
 
