@@ -231,16 +231,27 @@ validator and one upsert path:
 - new ID → create;
 - existing ID, changed content → update **content only**;
 - existing ID, identical content → Unchanged, skip (no write at all);
-- blank / duplicate / invalid ID → skip, naming the exact row and field;
-- the **same question under a second ID** → skip, naming the row kept instead.
+- blank or invalid ID → skip, naming the exact row and field;
+- one ID listed twice with the **same** Question and Answer → import one copy, skip the rest;
+- one ID listed twice with a **different** Question or Answer → skip every copy and report it.
 
-The last rule matches on content, not on ID: same `Type`, same `Question`, same `Answer`
-after normalising whitespace and case. Without it, one sentence entered twice under two
-conventions becomes two Targets with two schedules, and gets drilled twice forever. The copy
-kept is the later `Date Added`, then the one with more fields filled, then the lower ID —
-decided from the file alone, so the preview never changes its mind between runs. A skipped
-duplicate already in the database is reported but **not** deleted; an import only ever
-declines to write (see Deletion safety).
+### What counts as the same question
+
+The whole bank is re-exported on every import, so almost every incoming row is already
+stored, and "have I got this one?" is the question the importer exists to answer. It is
+answered on **`ID`, `Question` and `Answer`, all three matching exactly**. Anything less is
+a question in its own right and gets added.
+
+Nothing is inferred from similarity, and that restraint is deliberate. The bank holds Choice
+rows that share a prompt (`Choose the correct sentence.`) and a correct answer while offering
+different distractors: they are different exercises, and a rule loose enough to merge them
+would silently lose one. Adding a question the learner then recognises as a repeat costs a
+few seconds; dropping one they never see costs the question.
+
+Where an ID really is listed twice with identical Question and Answer — an export artefact —
+one copy imports rather than none, since skipping both would lose the question outright. The
+copy kept is the later `Date Added`, then the one with more fields filled, then the earlier
+row, decided from the file alone so the preview never changes its mind between runs.
 
 ### Target label resolution
 
@@ -258,7 +269,7 @@ Absence from an imported file **never** deletes locally: an import is an upsert,
 mirror. Deleting a row in Notion never erases local review history. Explicit deactivation is
 out of MVP scope.
 
-*Recommended (Phase 4): Undo Last Import.*
+*Undo Last Import was considered and dropped — see the milestones below for why.*
 
 ## Open decisions
 
@@ -346,8 +357,16 @@ never mentions auth, so this stays parked until the core rebuild lands.
     credits on the account; until then every freely-worded correct answer needs a manual
     confirm. Roughly a third of a cent per graded miss on `claude-opus-5`, far less on a
     smaller model — worth comparing verdicts on the same answers before choosing.
-15. Undo Last Import · unit tests for `lib/review.ts` and `lib/import-diff.ts` ·
-    explicit question deactivation.
+15. Explicit question deactivation · widen the test suite past `lib/review.ts` and
+    `lib/import-diff.ts` (`npm test`, Node's own runner — no framework).
+
+**Undo Last Import — not planned.** It was listed when the importer looked riskier than it
+is. An import writes content columns only and never review state, so the worst a bad file can
+do is store wrong text; re-exporting the corrected bank and importing again repairs it, and
+the preview has to be confirmed before anything is written at all. Real undo would mean
+versioning every content column to roll back to, which is a lot of machinery for a case the
+re-import already covers. The one thing it would genuinely add — restoring a question deleted
+at the source — is better served by never deleting locally, which is already the rule.
 
 ## Acceptance criteria
 

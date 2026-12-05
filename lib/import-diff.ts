@@ -60,22 +60,20 @@ function emptyCounts(): Record<RowStatus, number> {
 }
 
 /**
- * Two rows hold the same question when they ask the same thing, in the same way, and expect
- * the same answer — whatever IDs they happen to carry. The live bank accumulated six such
- * pairs by having the same sentences entered twice on consecutive days under two different ID
- * conventions, which produced two unrelated Targets, two schedules, and one sentence drilled
- * forever. Matching on content rather than on ID is the only thing that catches that.
+ * Whether two rows are the same question.
  *
- * `type` is part of the fingerprint on purpose: a Production row and a Recognition row built
- * from one sentence test different abilities and are not duplicates of each other.
+ * The whole bank is re-exported on every import, so most incoming rows are already stored and
+ * "have I seen this one?" is the question that matters. It is answered on ID, Question and
+ * Answer, all three matching exactly. Nothing is inferred from mere similarity: the bank
+ * deliberately holds near-identical Choice rows that share a prompt and a correct answer but
+ * offer different distractors, and treating those as one would quietly lose a question. When
+ * the three don't match, the row is a question in its own right and gets added.
  */
-function contentFingerprint(content: QuestionContent) {
-  const normalize = (value: string) =>
-    value.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
-  return JSON.stringify([content.type, normalize(content.prompt), normalize(content.answer)]);
+function isSameQuestion(a: QuestionContent, b: QuestionContent) {
+  return a.id === b.id && a.prompt === b.prompt && a.answer === b.answer;
 }
 
-/** How much a row carries. Used only to break a tie between two identical questions. */
+/** How much a row carries. Used only to break a tie between two copies of one question. */
 function filledFieldCount(content: QuestionContent) {
   const optional = [
     content.choiceA,
@@ -94,19 +92,16 @@ function filledFieldCount(content: QuestionContent) {
 }
 
 /**
- * Which copy of a duplicated question to keep.
- *
- * Decided by the file alone and never by what is already stored, so the preview says the same
- * thing every time it runs and a kept row cannot flip to a skipped one between imports: the
- * later entry supersedes the earlier one, the fuller row wins a same-day tie, and the ID
- * settles anything still level. Rows sharing an ID never reach here, so the order is total.
+ * Which copy of one question to keep: the later `Date Added`, then the one with more fields
+ * filled, then the earlier row. Decided from the file alone and never from what is already
+ * stored, so the preview cannot change its mind between runs.
  */
 function supersedes(candidate: Candidate, incumbent: Candidate) {
   const byDate = candidate.content.dateAdded.getTime() - incumbent.content.dateAdded.getTime();
   if (byDate !== 0) return byDate > 0;
   const byFill = filledFieldCount(candidate.content) - filledFieldCount(incumbent.content);
   if (byFill !== 0) return byFill > 0;
-  return candidate.content.id < incumbent.content.id;
+  return candidate.rowNumber < incumbent.rowNumber;
 }
 
 /**
@@ -183,38 +178,39 @@ export function buildImportPlan(
   });
 
   // Pass 2 — cross-row checks that a single row can't see.
-  const idCounts = new Map<string, number>();
+  const byId = new Map<string, Candidate[]>();
   for (const row of validated) {
     if (!row.content) continue;
-    idCounts.set(row.content.id, (idCounts.get(row.content.id) ?? 0) + 1);
+    const rows = byId.get(row.content.id) ?? [];
+    rows.push(row as Candidate);
+    byId.set(row.content.id, rows);
   }
 
-  // Only rows that pass the ID check can win or lose a duplicate match; a row already being
-  // skipped for a repeated ID shouldn't also displace someone else's copy.
-  const candidates = validated.filter(
-    (row): row is Candidate =>
-      Boolean(row.content) && (idCounts.get(row.content!.id) ?? 0) === 1
-  );
+  // One ID listed twice is either the same question listed twice — an export artefact, where
+  // keeping a copy is right and dropping both would lose the question outright — or two
+  // different questions fighting over one key, which only the source file can settle.
+  const supersededBy = new Map<number, number>();
+  const conflictingIds = new Set<string>();
 
-  const keptByFingerprint = new Map<string, Candidate>();
-  for (const row of candidates) {
-    const fingerprint = contentFingerprint(row.content);
-    const incumbent = keptByFingerprint.get(fingerprint);
-    if (!incumbent || supersedes(row, incumbent)) keptByFingerprint.set(fingerprint, row);
-  }
+  for (const [id, rows] of byId) {
+    if (rows.length === 1) continue;
 
-  // Row number -> the copy kept in its place.
-  const duplicateOf = new Map<number, { rowNumber: number; id: string }>();
-  for (const row of candidates) {
-    const kept = keptByFingerprint.get(contentFingerprint(row.content));
-    if (kept && kept.rowNumber !== row.rowNumber) {
-      duplicateOf.set(row.rowNumber, { rowNumber: kept.rowNumber, id: kept.content.id });
+    if (!rows.every((row) => isSameQuestion(row.content, rows[0].content))) {
+      conflictingIds.add(id);
+      continue;
+    }
+
+    const kept = rows.reduce((best, row) => (supersedes(row, best) ? row : best));
+    for (const row of rows) {
+      if (row.rowNumber !== kept.rowNumber) supersededBy.set(row.rowNumber, kept.rowNumber);
     }
   }
 
   // Labels and skills are resolved from the rows that survive, so a copy about to be skipped
   // can't name the Target it was never going to contribute to.
-  const surviving = candidates.filter((row) => !duplicateOf.has(row.rowNumber));
+  const surviving = [...byId.values()]
+    .flat()
+    .filter((row) => !conflictingIds.has(row.content.id) && !supersededBy.has(row.rowNumber));
   const resolvedTargets = resolveTargets(surviving.map((row) => row.content));
 
   const labelsByTargetId = new Map<string, Set<string>>();
@@ -246,35 +242,33 @@ export function buildImportPlan(
       );
     }
 
-    // Spec §10/§11: a duplicated ID is skipped rather than letting one copy silently win.
-    if ((idCounts.get(content.id) ?? 0) > 1) {
+    // Spec §10/§11: one key claimed by two different questions is skipped rather than letting
+    // a copy silently win, because importing either would be a guess about which is meant.
+    if (conflictingIds.has(content.id)) {
       return {
         rowNumber: row.rowNumber,
         id: content.id,
         status: "skipped",
         errors: [],
-        notes: [...notes, `ID ${content.id} appears more than once in this file.`],
+        notes: [
+          ...notes,
+          `ID ${content.id} appears more than once in this file with a different Question or Answer.`,
+        ],
       };
     }
 
-    // The same question under a second ID: skipped, so it can't become a second Target with a
-    // schedule of its own. Nothing is deleted here — an import only ever declines to write.
-    const keptInstead = duplicateOf.get(row.rowNumber);
-    if (keptInstead) {
-      const duplicateNotes = [
-        `Same question as ${keptInstead.id} on row ${keptInstead.rowNumber}, which is kept instead of this row.`,
-      ];
-      if (existing.has(content.id)) {
-        duplicateNotes.push(
-          `An earlier import already stored this copy as ${content.id}; skipping it here will not remove it.`
-        );
-      }
+    // The same question listed twice under one ID: one copy imports, the rest stand aside.
+    const keptRow = supersededBy.get(row.rowNumber);
+    if (keptRow !== undefined) {
       return {
         rowNumber: row.rowNumber,
         id: content.id,
         status: "skipped",
         errors: [],
-        notes: [...notes, ...duplicateNotes],
+        notes: [
+          ...notes,
+          `Row ${keptRow} has the same ID, Question and Answer; that row is imported instead of this copy.`,
+        ],
       };
     }
 

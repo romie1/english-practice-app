@@ -111,7 +111,10 @@ export function nextTargetState(
 const CONTRACTIONS: Array<[RegExp, string]> = [
   [/\bcan't\b/g, "cannot"],
   [/\bwon't\b/g, "will not"],
-  [/\bn't\b/g, " not"],
+  // Matched with the preceding letter, not as /\bn't\b/: there is no word boundary before
+  // the "n" of "doesn't", so that pattern fired on nothing and left every contraction but
+  // can't and won't unexpanded — scoring a correct "she doesn't know" as a spelling slip.
+  [/(\w)n't\b/g, "$1 not"],
   [/\b(i)'m\b/g, "$1 am"],
   [/\b(\w+)'re\b/g, "$1 are"],
   [/\b(\w+)'ve\b/g, "$1 have"],
