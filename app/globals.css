@@ -1,8 +1,47 @@
 @import "tailwindcss";
 
+/*
+ * Palette: icy blue on gunmetal.
+ *
+ * Gunmetal carries a deliberate blue-green cast rather than being neutral grey — it keeps
+ * the ground feeling cold and metallic, and it's what stops the icy accent from reading as
+ * "blue on grey". Ice is the single accent; mint and flare exist only to keep Correct and
+ * Incorrect feedback legibly distinct without warming the page up.
+ */
+@theme {
+  --color-gunmetal-50: #eef3f6;
+  --color-gunmetal-100: #dde6ec;
+  --color-gunmetal-200: #c2d1db;
+  --color-gunmetal-300: #9db2c0;
+  --color-gunmetal-400: #7690a2;
+  --color-gunmetal-500: #587284;
+  --color-gunmetal-600: #445a6a;
+  --color-gunmetal-700: #334553;
+  --color-gunmetal-800: #253440;
+  --color-gunmetal-900: #18242d;
+  --color-gunmetal-950: #0d151b;
+
+  --color-ice-100: #e2f6fd;
+  --color-ice-200: #bfeaf8;
+  --color-ice-300: #93dbf2;
+  --color-ice-400: #63c6e6;
+  --color-ice-500: #3aabd0;
+  --color-ice-600: #2489ae;
+
+  --color-mint-200: #b6ecdc;
+  --color-mint-300: #86dcc5;
+  --color-mint-400: #52c7a9;
+  --color-mint-500: #2fa88b;
+
+  --color-flare-200: #f8c7d0;
+  --color-flare-300: #f2a0af;
+  --color-flare-400: #e8798e;
+  --color-flare-500: #d4566f;
+}
+
 :root {
-  --background: #020817;
-  --foreground: #e2e8f0;
+  --background: #0d151b;
+  --foreground: #dde6ec;
 }
 
 html {
@@ -10,7 +49,7 @@ html {
 }
 
 body {
-  background: radial-gradient(circle at top, #0f172a 0%, #020817 52%);
+  background: radial-gradient(circle at top, #18242d 0%, #0d151b 52%);
   color: var(--foreground);
 }
 
@@ -19,5 +58,5 @@ body {
 }
 
 ::selection {
-  background: rgba(52, 211, 153, 0.4);
+  background: rgba(99, 198, 230, 0.35);
 }

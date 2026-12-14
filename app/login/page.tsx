@@ -28,9 +28,9 @@ export default function LoginPage() {
   return (
     <main className="mx-auto max-w-md space-y-6">
       <div className="space-y-2">
-        <p className="text-sm font-medium uppercase tracking-[0.2em] text-emerald-400">Sign in</p>
+        <p className="text-sm font-medium uppercase tracking-[0.2em] text-ice-400">Sign in</p>
         <h1 className="text-3xl font-bold tracking-tight text-white">English Practice</h1>
-        <p className="text-sm text-slate-300">
+        <p className="text-sm text-gunmetal-300">
           Enter your email and we&apos;ll send you a magic link — no password needed.
         </p>
       </div>
